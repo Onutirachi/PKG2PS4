@@ -19,16 +19,16 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 ## Fase 2 — Payload mínimo `[PS4]`
 - [x] T020 Payload "olá": notificação no PS4 + `GET /health` na porta 12850; envio ao BinLoader pela CLI
       (`pkg2ps4 payload send`); log em `/data/pkg2ps4-payload.log`. `[PS4]` validado no 11.00.
-- [ ] T021 Servidor HTTP do payload: roteamento exato, JSON escapado, multithread, proteção contra dupla
+- [x] T021 Servidor HTTP do payload: roteamento exato, JSON escapado, multithread, proteção contra dupla
       execução, `/api/shutdown`, refazer socket quando cair. Log com limite de tamanho (sem uma linha por
       conexão).
-- [ ] T022 `/api/install` (BGFT: jogo, DLC, patch) com metadados vindos do PC; `/api/task/progress`;
+- [x] T022 `/api/install` (BGFT: jogo, DLC, patch) com metadados vindos do PC; `/api/task/progress`;
       pause/resume/stop/unregister; `/api/app/exists`.
-- [ ] T023 Teste de instalação real pela CLI (`pkg2ps4 install <arquivo>`) com servidor de arquivos simples. `[PS4]`
+- [~] T023 Teste de instalação real pela CLI (`pkg2ps4 install <arquivo>`) com servidor de arquivos simples. `[PS4]` — DLC pequena ok; falta um jogo grande comparando a % com a tela do PS4.
 - [ ] T024 Teste de rest mode: payload continua vivo? reconecta? `[PS4]`
 
 ## Fase 3 — Servidor de arquivos e orquestração (PC)
-- [ ] T030 Servidor de arquivos: Range completo, HEAD, 416, query string ignorada, tokens aleatórios,
+- [x] T030 Servidor de arquivos: Range completo, HEAD, 416, query string ignorada, tokens aleatórios,
       contagem de bytes por intervalos distintos. Testes.
 - [ ] T031 Cliente do payload + envio ao BinLoader + códigos de erro BGFT em português. Testes com payload
       simulado.

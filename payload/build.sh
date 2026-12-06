@@ -20,6 +20,7 @@ if [ ! -f "$SDK_DIR/.pkg2ps4-$SDK_COMMIT" ]; then
   touch "$SDK_DIR/.pkg2ps4-$SDK_COMMIT"
 fi
 
+bash tests/run.sh
 make -s clean
 make -s -j"$(nproc)" VERSION="$VERSION" PS4SDK="$SDK_DIR"
 
@@ -28,6 +29,13 @@ BIN=build/pkg2ps4-payload.bin
 # (o SDK define as variáveis __stack_chk_*; o que não pode é código usá-las)
 if objdump -d -M intel build/pkg2ps4-payload.elf | grep -E "(call|jmp|mov).*<__stack_chk" >/dev/null; then
   echo "erro: código do payload usa __stack_chk_*" >&2; exit 1
+fi
+# O payload roda num endereço desconhecido e nada corrige ponteiros gravados em dados estáticos
+# (ex.: tabela de strings ou de funções). O gcc põe esses dados em .data.rel*/.got: proibidos.
+if readelf -SW build/pkg2ps4-payload.elf | grep -E "\.data\.rel|\.got" >/dev/null; then
+  echo "erro: payload tem dados com ponteiros absolutos (tabelas estáticas de ponteiros):" >&2
+  readelf -SW build/pkg2ps4-payload.elf | grep -E "\.data\.rel|\.got" >&2
+  exit 1
 fi
 if objdump -d build/pkg2ps4-payload.elf | grep -q "endbr64"; then
   echo "erro: payload tem instruções CET (endbr64)" >&2; exit 1

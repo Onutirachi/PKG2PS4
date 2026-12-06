@@ -157,3 +157,19 @@ PS4 11.00 + GoldHEN 2.4, IP 192.168.0.92. O PC que envia é 192.168.0.10.
 - Diferenças da 0.1.0 para a 0.1.1 (não sabemos se alguma era necessária, porque o console também foi
   reiniciado): notificar antes de criar a thread; identificador da thread global e sem detach; accept com
   estrutura de endereço em vez de NULL.
+
+## 8. Primeira instalação real (T023, 2026-12-06)
+
+DLC "GTA V: Pre-order Cash Bonus" (PS4AC, 1,6 MB) instalada com `pkg2ps4 install` e payload 0.2.1:
+- No 11.00 todas as funções resolvem: `sceBgftServiceIntDownloadRegisterTask`,
+  `...IntDebugDownloadRegisterPkg`, `sceBgftServiceDownloadStartTask` (**não há** variante PlayGo),
+  `...GetProgress`, pause/stop/unregister, `sceAppInstUtilAppExists`, `sceUserServiceGetForegroundUser`.
+- `sceUserServiceInitialize` devolve 0x80960003 (já iniciado pelo processo) — inofensivo.
+- Tarefa registrada (task 91) e concluída em ~1 s; progresso do console 100% (prep 100, cópia 100).
+  O campo `bits` varia (0x3BD67DCE → 0x3BD67DD3); significado desconhecido.
+- O Windows Firewall não impediu o PS4 de baixar do PC na porta 12860.
+- **Bug encontrado:** tabelas estáticas com ponteiros (rotas, nomes de função) quebram no payload, que
+  roda em endereço desconhecido sem relocação. O 0.2.0 respondia 404 em todas as rotas POST. Corrigido no
+  0.2.1 e o build agora falha se houver seções `.data.rel*`/`.got`.
+- Payload antigo travado na porta: o novo usa a próxima livre (12850–12853) e o PC procura em todas.
+  Evita reiniciar o PS4 quando uma versão antiga não aceita `/api/shutdown`.

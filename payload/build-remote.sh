@@ -10,7 +10,7 @@ KEY=${PKG2PS4_BUILD_KEY:-$HOME/.ssh/ninjoy_cachyos}
 REMOTE_DIR=pkg2ps4-build/payload
 SSH=(ssh -i "$KEY" -o BatchMode=yes "$HOST")
 
-tar -cf - --exclude=build Makefile build.sh VERSION src \
+tar -cf - --exclude=build Makefile build.sh VERSION src tests \
   | "${SSH[@]}" "bash -c 'mkdir -p ~/$REMOTE_DIR && cd ~/$REMOTE_DIR && find . -mindepth 1 -maxdepth 1 ! -name build -exec rm -rf {} + && tar -xf - && bash build.sh'"
 mkdir -p build
 "${SSH[@]}" "cat ~/$REMOTE_DIR/build/pkg2ps4-payload.bin" > build/pkg2ps4-payload.bin

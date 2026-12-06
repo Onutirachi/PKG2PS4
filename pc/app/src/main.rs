@@ -1,8 +1,10 @@
 //! PKG2PS4: envia PKGs do PC para o PS4 e instala pela rede.
 
+mod install_cmd;
+
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
@@ -34,6 +36,20 @@ enum Command {
         #[arg(long, value_name = "PASTA")]
         icons: Option<PathBuf>,
     },
+    /// Instala um PKG no console (linha de comando, para testes).
+    Install {
+        /// IP do PS4.
+        #[arg(long)]
+        ip: IpAddr,
+        /// Arquivo .pkg.
+        file: PathBuf,
+        /// Porta do servidor de arquivos no PC.
+        #[arg(long, default_value_t = 12860)]
+        port: u16,
+        /// Não envia o ícone ao console.
+        #[arg(long)]
+        no_icon: bool,
+    },
     /// Payload no console.
     Payload {
         #[command(subcommand)]
@@ -63,11 +79,29 @@ enum PayloadAction {
     },
     /// Mostra versão e hash do payload embutido.
     Info,
+    /// Pede para o payload encerrar.
+    Stop {
+        /// IP do PS4.
+        #[arg(long)]
+        ip: IpAddr,
+    },
+    /// Mostra onde ler o log do payload.
+    Log {
+        /// IP do PS4.
+        #[arg(long)]
+        ip: IpAddr,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Payload { action } => tokio::runtime::Runtime::new()?.block_on(payload(action)),
+        Command::Install {
+            ip,
+            file,
+            port,
+            no_icon,
+        } => tokio::runtime::Runtime::new()?.block_on(install_cmd::run(ip, &file, port, no_icon)),
         Command::Inspect {
             files,
             sfo,
@@ -100,55 +134,41 @@ async fn payload(action: PayloadAction) -> anyhow::Result<()> {
             );
         }
         PayloadAction::Health { ip } => {
-            let health = PayloadClient::new(ip).health().await?;
-            println!("payload {} respondendo em {ip}", health.version);
+            let found = PayloadClient::discover(ip).await;
+            if found.is_empty() {
+                anyhow::bail!("nenhum payload do PKG2PS4 respondendo em {ip}");
+            }
+            for (client, h) in found {
+                println!("payload {} respondendo em {}", h.version, client.base());
+            }
         }
-        PayloadAction::Send { ip, force, file } => {
-            let client = PayloadClient::new(ip);
-            if !force {
-                if let Ok(h) = client.health().await {
-                    println!(
-                        "payload {} já está rodando em {ip}; nada a fazer (use --force)",
-                        h.version
-                    );
-                    return Ok(());
+        PayloadAction::Send { ip, force, file } => match file {
+            None => {
+                install_cmd::ensure_payload(ip, force).await?;
+            }
+            Some(path) => {
+                let bytes = std::fs::read(&path).context("falha ao ler o arquivo do payload")?;
+                let port = binloader::send(
+                    ip,
+                    &binloader::BINLOADER_PORTS,
+                    &bytes,
+                    Duration::from_secs(3),
+                )
+                .await?;
+                println!("enviado ({} bytes) pela porta {port}", bytes.len());
+            }
+        },
+        PayloadAction::Stop { ip } => {
+            for (client, h) in PayloadClient::discover(ip).await {
+                match client.shutdown().await {
+                    Ok(()) => println!("payload {} em {} encerrado", h.version, client.base()),
+                    Err(e) => println!("payload {} em {}: {e}", h.version, client.base()),
                 }
             }
-            let bytes = match &file {
-                Some(path) => std::fs::read(path).context("falha ao ler o arquivo do payload")?,
-                None => {
-                    binloader::verify_embedded()?;
-                    binloader::PAYLOAD.to_vec()
-                }
-            };
-            let port = binloader::send(
-                ip,
-                &binloader::BINLOADER_PORTS,
-                &bytes,
-                Duration::from_secs(3),
-            )
-            .await?;
-            println!(
-                "enviado ({} bytes) pelo BinLoader na porta {port}; esperando resposta...",
-                bytes.len()
-            );
-            let start = Instant::now();
-            loop {
-                match client.health().await {
-                    Ok(h) => {
-                        println!(
-                            "payload {} respondendo após {:.1} s",
-                            h.version,
-                            start.elapsed().as_secs_f32()
-                        );
-                        break;
-                    }
-                    Err(e) if start.elapsed() > Duration::from_secs(15) => {
-                        anyhow::bail!("payload enviado, mas não respondeu em 15 s: {e}");
-                    }
-                    Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
-                }
-            }
+        }
+        PayloadAction::Log { ip } => {
+            let url = format!("ftp://{ip}:2121{}", "/data/pkg2ps4-payload.log");
+            println!("(use: curl {url})");
         }
     }
     Ok(())

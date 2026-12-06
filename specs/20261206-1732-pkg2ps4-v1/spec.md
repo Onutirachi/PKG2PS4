@@ -80,7 +80,8 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 ### R7. Payload
 - Servidor HTTP com roteamento por método + caminho exatos, JSON válido e escapado, multithread
   (uma consulta de progresso não espera um registro de tarefa).
-- Porta **12850** (não colide com RPIs na 12800/12801).
+- Porta **12850** (não colide com RPIs na 12800/12801); se ocupada por instância antiga travada, usa
+  12851–12853. O PC procura nas quatro.
 - Log em `/data/pkg2ps4-payload.log` (lido pelo PC via FTP), com limite de tamanho.
 - Rotas (v1): `GET /health` (versão do payload), `POST /api/install`, `POST /api/task/progress`,
   `POST /api/task/{pause,resume,stop,unregister}`, `POST /api/app/exists`, `POST /api/shutdown`.
