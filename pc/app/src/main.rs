@@ -66,6 +66,15 @@ enum Command {
         #[arg(long, default_value_t = 12860)]
         file_port: u16,
     },
+    /// Lista o que está instalado no console (pelo FTP do GoldHEN).
+    Installed {
+        /// IP do PS4.
+        #[arg(long)]
+        ip: IpAddr,
+        /// Saída em JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// FTP do GoldHEN no console (só leitura, para diagnóstico).
     Ftp {
         /// IP do PS4.
@@ -136,9 +145,24 @@ enum PayloadAction {
 }
 
 fn main() -> anyhow::Result<()> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    let default_log = if matches!(cli.command, Command::Serve { .. }) {
+        "info"
+    } else {
+        "warn"
+    };
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| default_log.into()),
+        )
+        .init();
+    match cli.command {
         Command::Payload { action } => tokio::runtime::Runtime::new()?.block_on(payload(action)),
         Command::Ftp { ip, action } => tokio::runtime::Runtime::new()?.block_on(ftp(ip, action)),
+        Command::Installed { ip, json } => {
+            tokio::runtime::Runtime::new()?.block_on(installed(ip, json))
+        }
         Command::Install {
             ip,
             file,
@@ -151,12 +175,6 @@ fn main() -> anyhow::Result<()> {
             ui_port,
             file_port,
         } => {
-            tracing_subscriber::fmt()
-                .with_env_filter(
-                    tracing_subscriber::EnvFilter::try_from_default_env()
-                        .unwrap_or_else(|_| "info".into()),
-                )
-                .init();
             let data = data.unwrap_or_else(serve_cmd::default_data_dir);
             tokio::runtime::Runtime::new()?.block_on(serve_cmd::run(ip, data, ui_port, file_port))
         }
@@ -229,6 +247,51 @@ async fn payload(action: PayloadAction) -> anyhow::Result<()> {
             println!("(use: curl {url})");
         }
     }
+    Ok(())
+}
+
+async fn installed(ip: IpAddr, json: bool) -> anyhow::Result<()> {
+    use pkg2ps4_ps4::ftp::{FTP_PORT, FtpClient};
+    use pkg2ps4_ps4::installed::{InstalledKind, MetaCache, Storage, scan};
+    let start = std::time::Instant::now();
+    let mut c = FtpClient::connect((ip, FTP_PORT).into())
+        .await
+        .context("FTP do GoldHEN não respondeu (porta 2121)")?;
+    let items = scan(&mut c, &mut MetaCache::new()).await?;
+    c.quit().await;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+        return Ok(());
+    }
+    for i in &items {
+        let kind = match i.kind {
+            InstalledKind::Game => "jogo",
+            InstalledKind::Patch => "update",
+            InstalledKind::Dlc => "DLC",
+        };
+        let place = match i.storage {
+            Storage::Internal => "interno",
+            Storage::External => "externo",
+        };
+        println!(
+            "{:<6} {:<7} {} {:>6} {:>8.2} GB  {}{}",
+            kind,
+            place,
+            i.title_id,
+            i.version.as_deref().unwrap_or("?"),
+            i.size as f64 / 1e9,
+            i.title.as_deref().unwrap_or("?"),
+            i.error
+                .as_deref()
+                .map(|e| format!("  [erro: {e}]"))
+                .unwrap_or_default()
+        );
+    }
+    println!(
+        "{} itens em {:.1} s",
+        items.len(),
+        start.elapsed().as_secs_f64()
+    );
     Ok(())
 }
 

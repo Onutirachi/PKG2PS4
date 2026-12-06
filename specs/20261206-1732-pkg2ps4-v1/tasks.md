@@ -42,8 +42,10 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [ ] T040 Pastas da biblioteca: varredura, cache de metadados e ícones, atualização incremental.
 - [x] T041 Cliente FTP mínimo (PASV, LIST, SIZE, RETR parcial, ABOR) tolerante às manias do FTPS4.
       Testes com servidor FTP simulado. (`ps4::ftp` + `pkg2ps4 ftp ls|size|get`; validado no console, research §9.)
-- [ ] T042 Varredura do instalado (interno + externo): app/patch/addcont, param.sfo dos .pkg instalados,
+- [~] T042 Varredura do instalado (interno + externo): app/patch/addcont, param.sfo dos .pkg instalados,
       ícones do appmeta, app.db/addcont.db só leitura. `[PS4]` para validar.
+      (`ps4::installed` + `pkg2ps4 installed`: resultado certo no console, mas 149 s a partir do Windows e
+      o payload morreu durante as varreduras — research §9 e §10. Decidir: FTP ou listagem pelo payload.)
 - [ ] T043 Comparação biblioteca × instalado (selos: novo, instalado, update, mais novo, base ausente).
 
 ## Fase 5 — Interface

@@ -26,10 +26,18 @@ Atualizado: 2026-12-06 (-03:00)
   "Permitir").
 
 ## Próximo passo
-- T023: instalação grande (CoD Black Ops II, 30 GB) em andamento pela CLI; % do console = % do PC = barra do
-  PS4 (print aos 3,4%). Ao terminar: registrar em research.md §8 como o console sinaliza o fim e ajustar a
-  regra de "concluído" (spec, Decisões).
-- FTP (T041): `ps4::ftp`, validado no console; SIZE do GoldHEN é truncado em 32 bits (usar LIST). Ver
-  research.md §9.
+- T023: CoD Black Ops II terminando pela CLI; % do console = % do PC = barra do PS4 até o payload morrer
+  (49,7%). Como o console sinaliza o fim ficou sem medir: repetir numa próxima instalação.
+- Ao reiniciar o PS4 (quando o usuário quiser): T024 + investigação de §10 (instalar sem FTP; FTP com
+  payload ocioso). Perguntar ao usuário se o PC está no Wi-Fi.
+- Decidir com o usuário: varredura do instalado pelo FTP do GoldHEN ou por rotas de leitura no nosso
+  payload (listar/ler arquivos localmente, sem a latência do FTP).
+- FTP (T041): `ps4::ftp`, validado no console; SIZE do GoldHEN é truncado em 32 bits (usar LIST), não há
+  ABOR. Ver research.md §9.
+- Instalado (T042, parcial): `ps4::installed` + `pkg2ps4 installed --ip` lista certo (26 itens), mas leva
+  149 s a partir do Windows (latência ~300 ms do PC na rede; do Linux é 5 ms).
+- **Incidente (research §10):** durante a instalação do CoD o payload morreu (as duas instâncias) enquanto
+  eu rodava varreduras pelo FTP; o download seguiu. Reenviar não funciona (BinLoader aceita mas não roda)
+  até reiniciar o PS4.
 - Depois: testar `pkg2ps4 serve` com o console (adicionar um PKG pequeno pela API); seguir com T042
   (varredura do instalado pelo FTP) e T040 (biblioteca).

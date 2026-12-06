@@ -101,6 +101,17 @@ pub struct PkgInfo {
 }
 
 impl PkgInfo {
+    /// Monta a partir de partes já lidas (ex.: pelo FTP do console), detectando o tipo.
+    pub fn from_parts(header: PkgHeader, sfo: Option<ParamSfo>, icon: Option<Vec<u8>>) -> Self {
+        let kind = PkgKind::detect(sfo.as_ref().and_then(|s| s.text("CATEGORY")), &header);
+        Self {
+            header,
+            sfo,
+            icon,
+            kind,
+        }
+    }
+
     pub fn content_id(&self) -> &str {
         self.sfo
             .as_ref()
@@ -167,13 +178,7 @@ pub fn read_info<R: Read + Seek>(r: &mut R) -> Result<PkgInfo, Error> {
         },
         None => None,
     };
-    let kind = PkgKind::detect(sfo.as_ref().and_then(|s| s.text("CATEGORY")), &header);
-    Ok(PkgInfo {
-        header,
-        sfo,
-        icon,
-        kind,
-    })
+    Ok(PkgInfo::from_parts(header, sfo, icon))
 }
 
 /// Um PKG em disco: um arquivo ou várias partes (`_0.pkg`, `_1.pkg`…).

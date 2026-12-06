@@ -184,5 +184,27 @@ DLC "GTA V: Pre-order Cash Bonus" (PS4AC, 1,6 MB) instalada com `pkg2ps4 install
 - `/user/app/<TITLE_ID>/` tem `app.pkg`, `app.pbm`, `app.json`, `app.xml`. Em `/user/app` também aparecem
   pastas de sistema (`NPXS39041`), de PS2 (`SLUS21351`) e `gbt`.
 - `/mnt` lista `ext0` (tamanho 0 neste momento), `usb0`…`usb7`, `disc`, `pfs`, `sandbox`, `rnps`.
+- **Não implementa ABOR** (responde `502` uns 300 ms depois). Para ler só o começo de um arquivo: fechar a
+  conexão de dados e esperar a `426 Connection closed; transfer aborted.` Mandar ABOR desalinha as
+  respostas seguintes (o 502 atrasado vira resposta do próximo comando).
+- Uma sessão por vez: uma conexão nova logo depois de outra pode ser recusada por alguns instantes.
+- Varredura completa (`pkg2ps4 installed`): 26 itens (13 jogos, 8 updates, 5 DLCs), nomes e versões
+  certos, mas **149 s a partir do Windows**: cada resposta leva ~300 ms. Do Linux, as mesmas respostas
+  levam 5 ms — a latência é do PC (ping Windows→PS4 287 ms; Linux→PC 313 ms; Linux→PS4 5 ms). Provável
+  Wi-Fi do PC com economia de energia; explica também os ~12 MB/s da instalação.
 - Testes do Windows pelo Git Bash: caminhos como `/user/app` passados ao executável viram
   `C:/Program Files/Git/user/app`; usar `MSYS_NO_PATHCONV=1`.
+
+## 10. Payload morreu durante a instalação grande (2026-12-06)
+- CoD Black Ops II (32,5 GB, task 92): o payload 0.2.1 respondeu ao progresso a cada segundo até 1382 s
+  (49,7%). Em 1386 s pararam de responder **as duas instâncias** (0.2.0 travado na 12850 e 0.2.1 na
+  12851): todas as portas 12850–12853 fecharam. Nada no log do payload depois do registro da tarefa.
+- O download (BGFT) continuou sozinho: o PC seguiu servindo o arquivo normalmente.
+- Nesse intervalo eu rodava varreduras pelo FTP do GoldHEN (leituras parciais de `app.pkg` de 20–80 GB,
+  com ABOR que o servidor não implementa; uma conexão recusada e um timeout de 10 s logo antes).
+- Reenviar o payload depois disso: o BinLoader (9090) aceita os bytes, mas o `_main` não roda (nenhuma
+  linha no log, nenhuma porta aberta) — o mesmo sintoma de §7, que só passou reiniciando o PS4.
+- Hipóteses: (a) o processo que hospeda os payloads do GoldHEN caiu ou travou, levando as duas instâncias;
+  (b) algo no nosso payload (ex.: chamadas de progresso por ~23 min) derrubou o processo; (c) o uso do FTP
+  afetou o mesmo processo. Investigar no T024: depois de reiniciar, (1) instalar sem usar FTP e ver se o
+  payload sobrevive; (2) com o payload ocioso, rodar a varredura pelo FTP e ver se ele sobrevive.

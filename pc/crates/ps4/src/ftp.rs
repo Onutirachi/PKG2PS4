@@ -3,7 +3,7 @@
 //! Só o necessário para descobrir o que está instalado: listar pastas, tamanho de arquivo e ler um
 //! pedaço de arquivo (ex.: o começo de um .pkg para tirar o PARAM.SFO). Tolerante às manias de
 //! servidores FTP de console: IP errado no PASV, respostas de várias linhas, entradas `.`/`..`,
-//! resposta 226/426/225 em qualquer ordem depois de um ABOR.
+//! sem ABOR (o do GoldHEN não tem), uma sessão por vez e ~300 ms por resposta (research §9).
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -62,7 +62,19 @@ async fn timed<T>(f: impl Future<Output = std::io::Result<T>>) -> Result<T, Erro
 impl FtpClient {
     /// Conecta e entra como anônimo, em modo binário.
     pub async fn connect(addr: SocketAddr) -> Result<Self, Error> {
-        let stream = timed(TcpStream::connect(addr)).await?;
+        // O servidor do GoldHEN atende uma sessão por vez e recusa outra enquanto a anterior fecha.
+        let mut attempt = 0;
+        let stream = loop {
+            match timed(TcpStream::connect(addr)).await {
+                Err(Error::Io(e))
+                    if e.kind() == std::io::ErrorKind::ConnectionRefused && attempt < 4 =>
+                {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(750)).await;
+                }
+                r => break r?,
+            }
+        };
         let peer = addr.ip();
         let (r, w) = stream.into_split();
         let mut c = Self {
@@ -95,6 +107,7 @@ impl FtpClient {
         if n == 0 {
             return Err(Error::Protocol("conexão fechada".into()));
         }
+        tracing::debug!("ftp < {}", line.trim_end());
         let code = parse_code(&line)?;
         let mut text = line[3..]
             .trim_start_matches(['-', ' '])
@@ -133,6 +146,7 @@ impl FtpClient {
     }
 
     async fn command(&mut self, cmd: &str) -> Result<(u16, String), Error> {
+        tracing::debug!("ftp > {cmd}");
         timed(self.writer.write_all(format!("{cmd}\r\n").as_bytes())).await?;
         self.read_reply().await
     }
@@ -213,44 +227,17 @@ impl FtpClient {
             got += n;
         }
         buf.truncate(got);
-        let complete = got < len; // o servidor fechou antes: arquivo inteiro lido
+        // Fechar a conexão de dados encerra a transferência: o servidor responde 426 (abortada) ou
+        // 226 (já tinha mandado tudo). Sem ABOR: o do GoldHEN não implementa (502, que chega depois e
+        // desalinharia as respostas seguintes).
         drop(data);
-        if complete {
-            self.expect("RETR", &[226, 250]).await?;
-        } else {
-            // Interrompe; os servidores respondem 426/226/225 em ordens diferentes.
-            timed(self.writer.write_all(b"ABOR\r\n")).await?;
-            self.drain_abort().await?;
-        }
+        self.expect("RETR", &[226, 250, 426, 451]).await?;
         Ok(buf)
     }
 
     /// Lê o arquivo inteiro (só para arquivos pequenos).
     pub async fn read_all(&mut self, path: &str, max: usize) -> Result<Vec<u8>, Error> {
         self.read_range(path, 0, max).await
-    }
-
-    /// Consome as respostas do ABOR até a conexão de controle voltar a ficar em ordem.
-    async fn drain_abort(&mut self) -> Result<(), Error> {
-        // Pode vir: 426/451 (transferência abortada), 226 (transferência terminou antes) e/ou 225/226
-        // (resposta do ABOR), em qualquer ordem; alguns servidores mandam só uma. Lê a primeira e o
-        // que mais chegar logo em seguida.
-        self.read_reply().await?;
-        for _ in 0..2 {
-            if !self.reply_pending().await {
-                break;
-            }
-            self.read_reply().await?;
-        }
-        Ok(())
-    }
-
-    /// Há uma resposta chegando em pouco tempo?
-    async fn reply_pending(&mut self) -> bool {
-        matches!(
-            tokio::time::timeout(Duration::from_millis(300), self.reader.fill_buf()).await,
-            Ok(Ok(buf)) if !buf.is_empty()
-        )
     }
 
     pub async fn quit(mut self) {
@@ -306,8 +293,7 @@ fn parse_list_line(line: &str) -> Option<DirEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-    use tokio::net::TcpListener;
+    use crate::ftp_fake;
 
     #[test]
     fn parses_list_lines() {
@@ -340,108 +326,14 @@ mod tests {
         assert!(parse_pasv_port("(1,2,3,4,5)").is_err());
     }
 
-    /// Servidor FTP simulado, com as manias de console: 230 direto no USER, PASV com 0.0.0.0,
-    /// resposta multilinha, e só a 426 depois do ABOR.
-    async fn fake_server(files: Arc<Vec<(&'static str, Vec<u8>)>>) -> SocketAddr {
-        let ctrl = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = ctrl.local_addr().unwrap();
-        tokio::spawn(async move {
-            loop {
-                let (sock, _) = ctrl.accept().await.unwrap();
-                let files = files.clone();
-                tokio::spawn(async move {
-                    let (r, mut w) = sock.into_split();
-                    let mut r = BufReader::new(r);
-                    w.write_all(b"220-Bem-vindo\r\n220 FTP pronto\r\n")
-                        .await
-                        .unwrap();
-                    let mut data: Option<TcpListener> = None;
-                    let mut rest = 0usize;
-                    let mut line = String::new();
-                    loop {
-                        line.clear();
-                        if r.read_line(&mut line).await.unwrap() == 0 {
-                            return;
-                        }
-                        let line = line.trim_end().to_owned();
-                        let (cmd, arg) = line.split_once(' ').unwrap_or((&line, ""));
-                        match cmd {
-                            "USER" => w.write_all(b"230 ok\r\n").await.unwrap(),
-                            "TYPE" => w.write_all(b"200 ok\r\n").await.unwrap(),
-                            "PASV" => {
-                                let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-                                let p = l.local_addr().unwrap().port();
-                                data = Some(l);
-                                let msg = format!(
-                                    "227 Entering Passive Mode (0,0,0,0,{},{})\r\n",
-                                    p / 256,
-                                    p % 256
-                                );
-                                w.write_all(msg.as_bytes()).await.unwrap();
-                            }
-                            "SIZE" => match files.iter().find(|(n, _)| *n == arg) {
-                                Some((_, d)) => w
-                                    .write_all(format!("213 {}\r\n", d.len()).as_bytes())
-                                    .await
-                                    .unwrap(),
-                                None => w.write_all(b"550 nao existe\r\n").await.unwrap(),
-                            },
-                            "REST" => {
-                                rest = arg.parse().unwrap();
-                                w.write_all(b"350 ok\r\n").await.unwrap();
-                            }
-                            "CWD" if arg == "/" => w.write_all(b"250 ok\r\n").await.unwrap(),
-                            "CWD" => w.write_all(b"550 nao existe\r\n").await.unwrap(),
-                            "LIST" => {
-                                let (mut d, _) = data.take().unwrap().accept().await.unwrap();
-                                w.write_all(b"150 lista\r\n").await.unwrap();
-                                let mut out = String::from(
-                                    "drwxrwxrwx 1 root root 512 Jan 01 2026 .\r\n\
-                                     drwxrwxrwx 1 root root 512 Jan 01 2026 ..\r\n",
-                                );
-                                for (n, f) in files.iter() {
-                                    out += &format!(
-                                        "-rw-rw-rw- 1 root root {} Jan 01 2026 {n}\r\n",
-                                        f.len()
-                                    );
-                                }
-                                out += "drwxrwxrwx 1 root root 512 Jan 01 2026 sub pasta\r\n";
-                                d.write_all(out.as_bytes()).await.unwrap();
-                                drop(d);
-                                w.write_all(b"226 fim\r\n").await.unwrap();
-                            }
-                            "RETR" => {
-                                let (mut d, _) = data.take().unwrap().accept().await.unwrap();
-                                w.write_all(b"150 enviando\r\n").await.unwrap();
-                                let f = &files.iter().find(|(n, _)| *n == arg).unwrap().1;
-                                let ok = d.write_all(&f[rest.min(f.len())..]).await.is_ok();
-                                rest = 0;
-                                drop(d);
-                                if ok {
-                                    w.write_all(b"226 fim\r\n").await.unwrap();
-                                }
-                            }
-                            "ABOR" => w.write_all(b"426 abortado\r\n").await.unwrap(),
-                            "QUIT" => {
-                                w.write_all(b"221 tchau\r\n").await.unwrap();
-                                return;
-                            }
-                            _ => w.write_all(b"502 nao\r\n").await.unwrap(),
-                        }
-                    }
-                });
-            }
-        });
-        addr
-    }
-
     #[tokio::test]
     async fn list_size_and_read() {
         let big: Vec<u8> = (0..4_000_000u32).map(|i| (i % 251) as u8).collect();
-        let addr = fake_server(Arc::new(vec![
-            ("small.txt", b"ola console".to_vec()),
-            ("big.pkg", big.clone()),
-        ]))
+        let addr = ftp_fake::serve(vec![
+            ("/small.txt".into(), b"ola console".to_vec()),
+            ("/big.pkg".into(), big.clone()),
+            ("/sub pasta/x".into(), vec![1]),
+        ])
         .await;
         let mut c = FtpClient::connect(addr).await.unwrap();
 

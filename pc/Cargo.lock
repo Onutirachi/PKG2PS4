@@ -778,6 +778,7 @@ dependencies = [
  "axum",
  "futures-util",
  "hex",
+ "pkg2ps4-pkg",
  "reqwest",
  "serde",
  "serde_json",

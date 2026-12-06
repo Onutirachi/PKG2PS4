@@ -4,6 +4,9 @@ pub mod binloader;
 pub mod console;
 pub mod errors;
 pub mod ftp;
+#[cfg(test)]
+mod ftp_fake;
+pub mod installed;
 pub mod payload;
 
 /// Porta principal do nosso payload no console.
