@@ -122,6 +122,10 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 - 2026-12-06: suporte a Windows e Linux desde a v1; CI/testes rodam nos dois (Linux via WSL).
 - 2026-12-06: interface sem framework e sem etapa de build (HTML/CSS/JS servidos pelo executável).
 
+## Console de teste
+- PS4 no firmware **11.00**, GoldHEN **2.4** (build exata a confirmar: 2.4b17 ou b18; ambas suportam 11.00).
+- Payload compilado com offsets de kernel do 11.00 (o SDK cobre). Suporte a outros firmwares vem do SDK,
+  mas só o 11.00 é testado.
+
 ## Perguntas em aberto
-- Firmware do PS4 e versão do GoldHEN do usuário (define compatibilidade do payload).
 - Pasta com PKGs de teste (jogo, update, DLC, e de preferência um dividido) para os testes do parser.

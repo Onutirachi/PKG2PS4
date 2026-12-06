@@ -1,0 +1,12 @@
+[package]
+name = "pkg2ps4-ps4"
+description = "Comunicação com o PS4: payload, BinLoader e FTP do GoldHEN."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

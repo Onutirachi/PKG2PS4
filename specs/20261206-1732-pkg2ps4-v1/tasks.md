@@ -4,7 +4,7 @@ Legenda: `[PS4]` = precisa do console e de você (teste em primeiro plano).
 A ordem ataca primeiro o maior risco (payload no console) e o que dá para testar sem hardware.
 
 ## Fase 0 — Base
-- [ ] T001 Workspace Rust em `pc/` (crates `pkg`, `ps4`, `server`, binário `pkg2ps4`), lints, `cargo test` rodando.
+- [x] T001 Workspace Rust em `pc/` (crates `pkg`, `ps4`, `server`, binário `pkg2ps4`), lints, `cargo test` rodando.
 - [ ] T002 Estrutura de `payload/` com Dockerfile (Scene-Collective ps4-payload-sdk) e script de build
       (`payload/build.ps1` → `payload/build/pkg2ps4-payload.bin`).
 

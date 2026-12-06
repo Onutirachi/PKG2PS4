@@ -1,0 +1,17 @@
+[package]
+name = "pkg2ps4"
+description = "Envia PKGs do PC para o PS4 (GoldHEN) e instala pela rede."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+pkg2ps4-pkg.workspace = true
+pkg2ps4-ps4.workspace = true
+pkg2ps4-server.workspace = true
+
+[lints]
+workspace = true

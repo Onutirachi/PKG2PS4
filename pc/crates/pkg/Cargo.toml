@@ -1,0 +1,12 @@
+[package]
+name = "pkg2ps4-pkg"
+description = "Leitura de PKG do PS4: cabeçalho, entry table, PARAM.SFO e ícone."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
