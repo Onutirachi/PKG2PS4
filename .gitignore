@@ -1,0 +1,20 @@
+# Projeto de referência (clone do autor original, com o próprio .git) — só local
+/reference/
+
+# Rust
+/target/
+**/target/
+
+# Payload (build)
+/payload/build/
+*.o
+
+# Dados locais do servidor em execução
+/data/
+
+# Editor / SO
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store

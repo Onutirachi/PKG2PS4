@@ -1,0 +1,130 @@
+# Pesquisa — PKG2PS4 v1
+
+Coletada em 2026-12-06. Itens marcados **[não verificado]** precisam de teste no console.
+
+## 1. Payloads existentes (só referência — não copiar código)
+
+| Projeto | Licença | Observação |
+|---|---|---|
+| cfgcodelab/PS4-RPI-Payload | **nenhuma** (todos os direitos reservados) | origem do payload do projeto de referência |
+| neeitr0n/ps4-rpi-payload | MIT, mas relicencia código sem licença | proveniência duvidosa |
+| flatz/ps4_remote_pkg_installer | nenhuma | app (não payload); API original na porta 12800 |
+| marcussacana/DirectPackageInstaller | GPL-3.0 | payload one-shot |
+| pinkyBOZZ/PS-Package-Pusher | MIT, Rust | cliente do RPI 3.58; bom para ver servidor Range e códigos de erro |
+
+Fluxo usado por todos (design, não código):
+1. `jailbreak()`; carregar `/system/common/lib/libSceAppInstUtil.sprx` e `libSceBgft.sprx`
+   (syscall 594 = dynlib_load_prx, 591 = dynlib_dlsym).
+2. `sceAppInstUtilInitialize()`; `sceBgftServiceIntInit({mmap 1 MiB, 0x100000})` — `0x80990001` = já iniciado (ok).
+3. Usuário: `sceUserServiceGetForegroundUser`, fallback `0x10000000`.
+4. Parâmetros: `entitlement_type=5`, `playgo_scenario_id="0"`, `option=0x10000` (DISABLE_CDN_QUERY_PARAM),
+   `id`=content_id, `contentUrl`, `contentName`, `iconPath`, `packageType`, `packageSize`.
+5. Jogo/DLC: `sceBgftServiceIntDownloadRegisterTask`; patch: `sceBgftServiceIntDebugDownloadRegisterPkg`.
+   Depois `sceBgftServiceDownloadStartTask` (ou variante PlayGo).
+6. Progresso: `sceBgftServiceDownloadGetProgress(task_id, &p)` (fallback `...IntDownloadGetProgress`).
+   Struct `SceBgftTaskProgress { u32 bits; i32 errorResult; u64 length, transferred, lengthTotal,
+   transferredTotal; u32 numIndex, numTotal, restSec, restSecTotal; i32 preparingPercent, localCopyPercent; }`.
+7. Controle: pause / resume / stop / unregister por task_id. Para cancelar: stop, esperar ≥1,5 s, unregister.
+
+Defeitos dos payloads existentes a evitar: roteamento por `strstr` no request inteiro; um único thread que
+dorme 1 s por loop; o payload baixa o cabeçalho do PKG por conta própria (bloqueia o servidor); título não
+escapado no JSON; erros de parse ignorados; tratamento errado de `0x80990015`; bind duplicado em loop infinito.
+
+Limites BGFT (flatz `bgft.h`): `contentUrl` ≤ 0x800, `id` ≤ 0x30, `contentName` ≤ 0x259, `iconPath` ≤ 0x800.
+Flags: ENABLE_PLAYGO 0x4, INTERNAL 0x80, DISABLE_CDN_QUERY_PARAM 0x10000.
+
+**PKG dividido (_0, _1…)**: BGFT aceita como `contentUrl` um *manifesto JSON estilo CDN*
+(`originalFileSize`, `packageDigest`, `numberOfSplitFiles`, `pieces[{url,fileOffset,fileSize,hashValue}]`)
+e baixa as partes sozinho (é o que o flatz faz). Nosso PC pode servir esse manifesto.
+
+### Códigos de erro (fontes divergem)
+| Código | Significado |
+|---|---|
+| 0x80990001 | BGFT já iniciado → ok |
+| 0x80990004 | argumento inválido (visto com DLC só-licença) |
+| 0x80990015 | já existe tarefa antiga (falha/fila) do mesmo conteúdo → unregister ou apagar em Notificações > Downloads |
+| 0x80990019 | tarefa não existe |
+| 0x80990039, 0x80A30026, 0x80990085 | espaço insuficiente |
+| 0x80990086 | downloads antigos na lista de notificações |
+| 0x80990088 | mesmo app já instalado (flatz devolve sucesso com task_id −1) |
+| 0x80991404 | console recebeu HTTP 404 ao baixar (0x80991xxx ≈ status HTTP **[não verificado]**) |
+
+## 2. Toolchain do payload
+
+**Escolha: Scene-Collective ps4-payload-sdk** (https://github.com/Scene-Collective/ps4-payload-sdk).
+- Único que gera `.bin` cru aceito pelo BinLoader do GoldHEN (9090). Mantido (fw 3.00–14.04).
+- gcc + objcopy no Linux → WSL Ubuntu ou o Dockerfile do próprio SDK.
+- Tem sockets sceNet, scePthread, `printf_notification`, `jailbreak()`. Bgft/AppInstUtil resolvidos em
+  runtime (syscall 594/591).
+- **Sem arquivo de licença.** Uso pessoal ok; se um dia distribuir, rever.
+- Alternativa: ps4-payload-dev/sdk (John Törnblom) — ELF para elfldr, GPLv3; aceitação pelo BinLoader
+  do GoldHEN **[não verificado]**.
+
+Residência: `_main` cria thread com `scePthreadCreate` e retorna 0 (libera o BinLoader). Em qual processo
+roda e se sobrevive a rest mode **[não verificado]**.
+Evitar dupla execução: antes do bind, `GET /health` em 127.0.0.1; se responder, notificar e sair.
+
+GoldHEN: última release 2.4b18 (fw até 11.00). Firmware > 11.00 usa lua-loader/elfldr.
+
+## 3. Como o BGFT baixa por HTTP (observado no RPI 3.58, mesmo serviço)
+- Sem HEAD. Antes da instalação, 2 GETs pequenos com Range (cabeçalho) em conexões separadas.
+- Depois: `bytes=65536-11010047` e blocos de **exatamente 512 MiB**, em uma conexão keep-alive.
+- Sempre um único intervalo `a-b`; offsets > 4 GB ok; ao retomar, `bytes=<n>-` (aberto).
+- Pode acrescentar **query string** na URL → servidor deve ignorar `?…`.
+- Responder 206 + Content-Range + Content-Length; 200 + Content-Length; 416 + `bytes */size`;
+  `Accept-Ranges: bytes`; suportar várias conexões simultâneas.
+- Tarefa concluída continua registrada com 100%; tarefa com falha bloqueia reinstalação (0x80990015)
+  → fazer unregister quando falhar.
+
+## 4. Formato PKG (big-endian)
+
+Cabeçalho:
+| Off | Tipo | Campo |
+|---|---|---|
+| 0x000 | u32 | magic `7F 43 4E 54` |
+| 0x010 | u32 | entry_count |
+| 0x018 | u32 | entry_table_offset |
+| 0x040 | char[0x24] | content_id (`UP0001-CUSA09311_00-XXXXXXXXXXXXXXXX`); title_id em 0x47 (9) |
+| 0x074 | u32 | content_type: 0x1A GD (jogo/patch), 0x1B AC (DLC), 0x1C AL (DLC só licença), 0x1E DP (delta patch) |
+| 0x078 | u32 | content_flags (patch: 0x00100000, 0x40000000, 0x60000000…) |
+| 0x430 | u64 | package_size |
+
+Tabela de entradas: `entry_count` × 0x20 bytes: `u32 id, filename_offset, flags1, flags2, offset, size; u64 pad`.
+`flags1 & 0x80000000` = criptografada (pular). IDs: **0x1000 param.sfo**, **0x1200 icon0.png**,
+0x1220 pic0.png, 0x1006 pic1.png. Em fPKG e em PKG oficial, param.sfo e icon0 vêm em claro.
+
+PARAM.SFO (little-endian, magic `\0PSF`): header 0x14 (`version, key_table_start, data_table_start,
+entry_count`), índice de 0x10 por entrada (`u16 key_off, u16 fmt, u32 len, u32 max_len, u32 data_off`).
+fmt 0x0004 utf8 sem NUL, 0x0204 utf8 com NUL, 0x0404 int32.
+Chaves: TITLE (TITLE_00..29 localizados), TITLE_ID, CONTENT_ID, CATEGORY, APP_VER, VERSION, SYSTEM_VER, APP_TYPE.
+CATEGORY: `gd` jogo, `gp` patch, `ac` DLC/tema, outros `gd*`/`gp*` apps e patches de app.
+
+PKG dividido: divisão crua de bytes, ordenada pelo número após o último `_`. Metadados vêm da parte 0;
+soma das partes = package_size.
+
+Referências: LibOrbisPkg (`PKG/PkgReader.cs`, `Entry.cs`, `Enums.cs`, `SFO/ParamSfo.cs`), shadPS4
+(`src/core/file_format/psf.cpp`).
+
+## 5. Conteúdo instalado no PS4
+
+**FTP do GoldHEN, porta 2121**, qualquer usuário/senha. Código fechado, linhagem FTPS4: usar só
+PASV + LIST + SIZE + RETR (+ ABOR). Respostas podem terminar em `\n`; `SIZE` pode vir `213: n`;
+LIST trunca tamanhos > 4 GiB (usar SIZE). Tentar MLSD/FEAT/REST só como bônus.
+
+| Conteúdo | Interno | Externo |
+|---|---|---|
+| Jogo | `/user/app/<TID>/app.pkg` | `/mnt/ext0/user/app/<TID>/app.pkg` |
+| Patch | `/user/patch/<TID>/patch.pkg` | `/mnt/ext0/user/patch/<TID>/patch.pkg` |
+| DLC | `/user/addcont/<TID>/<label16>/ac.pkg` | `/mnt/ext0/user/addcont/...` |
+| Meta (icon0.png, param.sfo) | `/system_data/priv/appmeta/<TID>/`, `/user/appmeta/<TID>/` | `.../appmeta/external/<TID>/` |
+| Bancos | `/system_data/priv/mms/app.db`, `addcont.db` (cobrem os dois discos) | |
+
+- Versão real: ler o param.sfo (entrada 0x1000) do cabeçalho de `app.pkg` / `patch.pkg` / `ac.pkg`
+  instalados por RETR parcial (o appmeta pode ficar desatualizado depois de um patch). Usar o maior APP_VER.
+- app.db: tabelas `tbl_appbrowse_<userId>` (titleId, contentId, titleName, category, contentSize,
+  hddLocation…) e `tbl_appinfo(titleId,key,val)`. addcont.db: tabela `addcont(title_id, dir_name,
+  content_id, title, …)`. Copiar e abrir **só leitura**; pode estar levemente desatualizado; nunca gravar.
+  Baixar também `-wal`/`-journal` se existirem.
+- DLC `ac.pkg` < 5 MB ≈ só licença (AL).
+- Payload próprio pode expor `sceAppInstUtilAppExists(titleId,&exists)` como fallback (só jogo base;
+  também acusa placeholders incompletos).

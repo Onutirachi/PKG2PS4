@@ -1,0 +1,127 @@
+# PKG2PS4 v1 — enviar e instalar PKGs no PS4 pela rede
+
+Status: em revisão · Criada: 2026-12-06 17:32 (-03:00)
+Pesquisa de apoio: [research.md](research.md)
+
+## Objetivo
+
+Um programa no PC que mostra uma biblioteca dos seus PKGs (com ícone e nome, como na tela do PS4), diz o que
+já está instalado no console e envia os escolhidos para o PS4 instalar direto, com progresso fiel ao do
+console, que sobrevive a fechar e reabrir a página.
+
+Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem binário dele.
+
+## Componentes
+
+1. **pc/** — executável Rust único (tokio + axum), interface web embutida (HTML/CSS/JS sem build).
+   - `pkg`: leitura de cabeçalho PKG, entry table, PARAM.SFO e icon0.png.
+   - `server`: servidor de arquivos para o PS4 (Range correto), API da interface, eventos em tempo real (SSE).
+   - `ps4`: cliente do nosso payload, envio do payload ao BinLoader, cliente FTP do GoldHEN.
+   - Estado persistido em disco (fila, tarefas, pastas da biblioteca, cache de metadados/ícones).
+2. **payload/** — nosso payload em C para o BinLoader do GoldHEN (Scene-Collective ps4-payload-sdk),
+   que roda um servidor HTTP no console e instala via BGFT.
+
+## Requisitos
+
+### R1. Biblioteca de PKGs
+- Usuário cadastra uma ou mais pastas; o servidor varre (recursivo) e lista os `.pkg`.
+- Também dá para adicionar arquivos avulsos (diálogo nativo, só quando a interface é acessada no próprio PC).
+- Adicionar arquivos **acrescenta**; nunca limpa o que já existe. Duplicados (mesmo caminho) são ignorados.
+- Cada PKG mostra: ícone (icon0), título, TITLE_ID, CONTENT_ID, tipo (jogo / update / DLC / DLC só licença),
+  versão (APP_VER ou VERSION), tamanho.
+- PKG dividido (`_0`, `_1`…) aparece como um item só.
+- Metadados e ícones ficam em cache (chave: caminho + tamanho + data de modificação); só lê o arquivo de novo
+  se mudar.
+
+### R2. O que já está instalado
+- Leitura pelo FTP do GoldHEN (porta 2121), interno e HD externo: jogos, updates e DLCs, com versão, título
+  e ícone.
+- Na biblioteca, cada PKG ganha um selo: **novo**, **já instalado**, **versão instalada mais antiga**
+  (update a aplicar), **versão instalada mais nova**, **jogo base ausente** (update/DLC sem o jogo).
+- Também uma aba "No PS4" listando o que está instalado.
+- Atualizar sob demanda (botão) e automaticamente depois de cada instalação concluída.
+
+### R3. Envio e instalação
+- Fila no servidor: o usuário marca itens e envia; o servidor cuida de tudo em segundo plano
+  (nenhuma requisição da interface fica presa esperando o console).
+- Antes de enviar: se o payload não responde, o servidor envia nosso payload ao BinLoader (9090, depois 9020)
+  e espera ele subir. O usuário vê cada etapa.
+- O PC passa ao payload os metadados já lidos (content_id, tipo, tamanho, título, URL do ícone), então o
+  payload não precisa ler o PKG.
+- PKG dividido: o PC serve um manifesto JSON estilo CDN e passa a URL dele ao console.
+- Resposta do console é sempre verificada; erros do BGFT viram mensagens claras em português
+  (ex.: 0x80990015 → "já existe uma tarefa antiga deste conteúdo; remova em Notificações > Downloads").
+- Ações por item: pausar, retomar, cancelar (stop + unregister), tentar de novo.
+- Tarefa que falhou é removida do console (unregister) para não bloquear nova tentativa.
+
+### R4. Progresso fiel e persistente
+- Fonte principal: progresso do próprio console (`transferred`/`length`, `rest_sec`, erro) consultado
+  pelo servidor a cada ~1 s enquanto houver tarefa ativa.
+- Fonte secundária: bytes servidos pelo PC (soma de intervalos distintos, não posição do último byte),
+  usada para velocidade e quando o console não responde.
+- Estados: na fila → preparando console → enviando ao console → transferindo → instalando → concluído /
+  falhou / pausado / cancelado.
+- Estado vive no servidor e é salvo em disco. Ao abrir/atualizar a página, ela recebe o estado completo e
+  depois as mudanças por SSE. Reiniciar o servidor também não perde a fila: ao voltar, ele reconsulta as
+  tarefas no console pelo task_id.
+
+### R5. Servidor de arquivos correto
+- Range: `a-b`, `a-`, `-n`; validação contra o tamanho; 206 / 200 / 416; `Accept-Ranges`; HEAD; ignora
+  query string; várias conexões simultâneas; arquivos > 4 GB.
+- URLs com token aleatório por item (não derivado do caminho), válidas enquanto o item existir na fila.
+
+### R6. Rede e segurança
+- Rotas de arquivo para o PS4: escutam na rede local (o console precisa alcançar).
+- Interface e API: por padrão só `localhost`. Acesso pela rede (celular) é opcional, ligado nas
+  configurações, com PIN.
+- Nenhum binário de terceiros: o payload é nosso, compilado neste repositório; o PC confere o hash do
+  payload embutido.
+
+### R7. Payload
+- Servidor HTTP com roteamento por método + caminho exatos, JSON válido e escapado, multithread
+  (uma consulta de progresso não espera um registro de tarefa).
+- Rotas (v1): `GET /health` (versão do payload), `POST /api/install`, `POST /api/task/progress`,
+  `POST /api/task/{pause,resume,stop,unregister}`, `POST /api/app/exists`, `POST /api/shutdown`.
+- Não roda duas vezes: se a porta já tem um payload nosso, notifica e sai; versão nova pode pedir
+  `/api/shutdown` da antiga.
+- Notificação no PS4 ao carregar, ao iniciar e ao terminar cada instalação.
+- Se a escuta cair (ex.: rest mode), refaz o socket sozinho.
+
+### R8. Configuração e uso
+- IP do PS4 salvo nas configurações; botão "testar conexão" (payload, BinLoader, FTP).
+- Executável abre o navegador na interface ao iniciar; porta configurável por argumento/config.
+- Interface em pt-BR.
+- Roda em **Windows e Linux** (x86_64). Dados em pasta padrão do sistema (`%APPDATA%\pkg2ps4`,
+  `~/.local/share/pkg2ps4`). Nada específico de um SO fora de camadas com alternativa (diálogo nativo
+  via `rfd`; se indisponível, a biblioteca por pastas cobre).
+
+## Fora do escopo da v1
+- Instalar pelo celular sem PC; desinstalar jogos; PS5; ler o conteúdo criptografado do PKG;
+  instalar arquivos que não são `.pkg`.
+
+## Critérios de aceite
+1. Selecionar 3 PKGs (um jogo, um update, uma DLC) e enviar: os três instalam; a porcentagem na interface
+   acompanha a do PS4 (diferença ≤ 2 pontos) e chega a 100% quando o PS4 termina.
+2. Fechar a página no meio e reabrir: o progresso continua de onde está, sem voltar a zero.
+3. Reiniciar o servidor no meio de uma transferência: ao voltar, a interface mostra o estado certo.
+4. Adicionar arquivos com a lista já cheia acrescenta, sem limpar.
+5. A biblioteca mostra ícone e nome dos PKGs e marca corretamente o que já está instalado (interno e
+   externo), incluindo versão de update.
+6. Com o payload desligado (console recém-ligado), o envio carrega o payload sozinho e segue.
+7. Testes automáticos: parser PKG/SFO, Range, fila/persistência, cliente FTP e cliente do payload
+   (com servidor simulado).
+
+## Decisões
+- 2026-12-06: Rust no PC (executável único, interface embutida). Python descartado.
+- 2026-12-06: payload próprio em C com Scene-Collective ps4-payload-sdk, build em Docker/WSL;
+  nenhum binário do projeto de referência.
+- 2026-12-06: o PC lê os metadados do PKG e manda ao payload; o payload não faz parse de PKG.
+- 2026-12-06: biblioteca por pastas cadastradas em vez de diálogo do Tkinter.
+- 2026-12-06: detecção do instalado via FTP do GoldHEN (2121) + leitura do param.sfo dos .pkg instalados;
+  app.db/addcont.db para nomes e tamanhos.
+- 2026-12-06: suporte a Windows e Linux desde a v1; CI/testes rodam nos dois (Linux via WSL).
+- 2026-12-06: interface sem framework e sem etapa de build (HTML/CSS/JS servidos pelo executável).
+
+## Perguntas em aberto
+- Firmware do PS4 e versão do GoldHEN do usuário (define compatibilidade do payload).
+- Pasta com PKGs de teste (jogo, update, DLC, e de preferência um dividido) para os testes do parser.
