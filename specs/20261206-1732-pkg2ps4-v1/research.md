@@ -128,3 +128,15 @@ LIST trunca tamanhos > 4 GiB (usar SIZE). Tentar MLSD/FEAT/REST só como bônus.
 - DLC `ac.pkg` < 5 MB ≈ só licença (AL).
 - Payload próprio pode expor `sceAppInstUtilAppExists(titleId,&exists)` como fallback (só jogo base;
   também acusa placeholders incompletos).
+
+## 6. Observado nos PKGs reais do usuário (2026-12-06)
+
+Pasta de teste: `E:\Games\Games\#Downloads\PS4` (22 PKGs, ~290 GB; nenhum dividido). Todos leram certo
+em 0,14 s no total (`pkg2ps4 inspect`).
+- Jogos: tipo 0x1A, flags 0x0A000000, CATEGORY `gd`.
+- Updates/backports: tipo 0x1A, flags 0x62300000 ou 0x62100000, CATEGORY `gp`; APP_VER = versão do update.
+- DLC com dados: tipo 0x1B; DLC só licença: tipo 0x1C (poucos KB). VERSION 01.00; sem SYSTEM_VER.
+- Update e jogo do mesmo título têm o **mesmo CONTENT_ID**: diferenciar por tipo (CATEGORY).
+- Um update (Crash 1.07 backport) **não tem icon0** → a interface usa o ícone de outro PKG do mesmo TITLE_ID.
+- SYSTEM_VER dos backports continua o original (ex.: 8.50 num backport para 5.05): só informativo.
+- Alguns títulos têm espaços duplos ("Trilogy  Stormy") → normalizar espaços na exibição.

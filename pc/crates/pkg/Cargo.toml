@@ -6,7 +6,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+# Expõe os geradores de PKG/SFO sintéticos para testes de outros crates.
+testing = []
+
 [dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

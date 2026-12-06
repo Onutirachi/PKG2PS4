@@ -9,11 +9,11 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       (`payload/build.ps1` → `payload/build/pkg2ps4-payload.bin`).
 
 ## Fase 1 — Leitura de PKG (sem hardware)
-- [ ] T010 Parser do cabeçalho e da entry table (leitura por seek, nunca o arquivo inteiro).
-- [ ] T011 Parser PARAM.SFO (utf8, utf8-special, int32; TITLE localizado).
-- [ ] T012 Extração do icon0.png; tipo (jogo/update/DLC/DLC só licença); PKG dividido agrupado.
-- [ ] T013 Testes com PKGs sintéticos gerados no teste + CLI `pkg2ps4 inspect <arquivo>`.
-- [ ] T014 Validar com seus PKGs reais (rodo eu, só preciso da pasta).
+- [x] T010 Parser do cabeçalho e da entry table (leitura por seek, nunca o arquivo inteiro).
+- [x] T011 Parser PARAM.SFO (utf8, utf8-special, int32; TITLE localizado).
+- [x] T012 Extração do icon0.png; tipo (jogo/update/DLC/DLC só licença); PKG dividido agrupado.
+- [x] T013 Testes com PKGs sintéticos gerados no teste + CLI `pkg2ps4 inspect <arquivo>`.
+- [x] T014 Validar com seus PKGs reais (rodo eu, só preciso da pasta).
 
 ## Fase 2 — Payload mínimo `[PS4]`
 - [ ] T020 Payload "olá": notificação no PS4 + `GET /health` na porta 12800; envio ao BinLoader pela CLI

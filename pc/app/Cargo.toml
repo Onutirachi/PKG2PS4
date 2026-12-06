@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+serde_json.workspace = true
 pkg2ps4-pkg.workspace = true
 pkg2ps4-ps4.workspace = true
 pkg2ps4-server.workspace = true

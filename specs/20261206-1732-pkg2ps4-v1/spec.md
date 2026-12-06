@@ -128,4 +128,4 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   mas só o 11.00 é testado.
 
 ## Perguntas em aberto
-- Pasta com PKGs de teste (jogo, update, DLC, e de preferência um dividido) para os testes do parser.
+- (respondida) PKGs de teste: `E:\Games\Games\#Downloads\PS4` — só leitura.
