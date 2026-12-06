@@ -139,6 +139,12 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 - 2026-12-06: "concluído" = o console recebeu todos os bytes e não há conexão aberta no PC por 15 s (estado
   "instalando" nesse intervalo); tarefa que some depois de receber tudo também conta como concluída, antes
   disso é falha. A confirmar com a instalação grande (T023).
+- 2026-12-06: portas no PC — interface/API **12870 só em 127.0.0.1**; arquivos para o console **12860** em
+  todas as interfaces. Dados em `%APPDATA%\pkg2ps4` (Windows) ou `~/.local/share/pkg2ps4` (Linux).
+- 2026-12-06: API da fila — `GET/POST /api/jobs` (POST `{paths:[…]}` acrescenta e devolve `added`/`errors`),
+  `POST /api/jobs/{id}/{pause|resume|cancel}`, `DELETE /api/jobs/{id}`, `POST /api/jobs/clear`,
+  `GET /api/events` (SSE: primeiro `snapshot` com a lista inteira, depois `job`/`removed`; se a página ficar
+  para trás recebe outro `snapshot`).
 - 2026-12-06: console fora do ar ao começar um item: volta para a fila e tenta de novo em 30 s. Durante uma
   transferência: tenta recolocar o payload no máximo a cada 30 s e mantém o item como está.
 

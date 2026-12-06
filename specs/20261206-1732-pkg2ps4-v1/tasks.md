@@ -33,8 +33,9 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [ ] T031 Cliente do payload + envio ao BinLoader + códigos de erro BGFT em português. Testes com payload
       simulado.
 - [x] T032 Fila e máquina de estados das tarefas; persistência em disco; retomada após reiniciar o servidor.
-      (`server::jobs` + `server::worker`, testado com console simulado; falta ligar ao servidor web.)
-- [ ] T033 Consulta de progresso no console (1 s) + progresso do lado do PC; eventos SSE.
+      (`server::jobs` + `server::worker`, testado com console simulado.)
+- [x] T033 Consulta de progresso no console (1 s) + progresso do lado do PC; eventos SSE.
+      (`server::api` + `pkg2ps4 serve`; testado com SSE real e fumaça no Linux.)
 - [ ] T034 Manifesto JSON para PKG dividido. `[PS4]` para validar.
 
 ## Fase 4 — Biblioteca e instalado

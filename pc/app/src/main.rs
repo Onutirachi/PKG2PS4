@@ -1,6 +1,7 @@
 //! PKG2PS4: envia PKGs do PC para o PS4 e instala pela rede.
 
 mod install_cmd;
+mod serve_cmd;
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -49,6 +50,21 @@ enum Command {
         /// Não envia o ícone ao console.
         #[arg(long)]
         no_icon: bool,
+    },
+    /// Servidor completo: fila de instalação, API e arquivos para o console.
+    Serve {
+        /// IP do PS4.
+        #[arg(long)]
+        ip: IpAddr,
+        /// Pasta dos dados (fila, cache). Padrão: pasta de dados do usuário.
+        #[arg(long, value_name = "PASTA")]
+        data: Option<PathBuf>,
+        /// Porta da interface/API (só neste PC).
+        #[arg(long, default_value_t = 12870)]
+        ui_port: u16,
+        /// Porta do servidor de arquivos (rede local, o console baixa daqui).
+        #[arg(long, default_value_t = 12860)]
+        file_port: u16,
     },
     /// Payload no console.
     Payload {
@@ -102,6 +118,21 @@ fn main() -> anyhow::Result<()> {
             port,
             no_icon,
         } => tokio::runtime::Runtime::new()?.block_on(install_cmd::run(ip, &file, port, no_icon)),
+        Command::Serve {
+            ip,
+            data,
+            ui_port,
+            file_port,
+        } => {
+            tracing_subscriber::fmt()
+                .with_env_filter(
+                    tracing_subscriber::EnvFilter::try_from_default_env()
+                        .unwrap_or_else(|_| "info".into()),
+                )
+                .init();
+            let data = data.unwrap_or_else(serve_cmd::default_data_dir);
+            tokio::runtime::Runtime::new()?.block_on(serve_cmd::run(ip, data, ui_port, file_port))
+        }
         Command::Inspect {
             files,
             sfo,
