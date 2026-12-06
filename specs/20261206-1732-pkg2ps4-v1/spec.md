@@ -80,6 +80,8 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 ### R7. Payload
 - Servidor HTTP com roteamento por método + caminho exatos, JSON válido e escapado, multithread
   (uma consulta de progresso não espera um registro de tarefa).
+- Porta **12850** (não colide com RPIs na 12800/12801).
+- Log em `/data/pkg2ps4-payload.log` (lido pelo PC via FTP), com limite de tamanho.
 - Rotas (v1): `GET /health` (versão do payload), `POST /api/install`, `POST /api/task/progress`,
   `POST /api/task/{pause,resume,stop,unregister}`, `POST /api/app/exists`, `POST /api/shutdown`.
 - Não roda duas vezes: se a porta já tem um payload nosso, notifica e sai; versão nova pode pedir
@@ -113,13 +115,17 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 
 ## Decisões
 - 2026-12-06: Rust no PC (executável único, interface embutida). Python descartado.
-- 2026-12-06: payload próprio em C com Scene-Collective ps4-payload-sdk, build em Docker/WSL;
+- 2026-12-06: payload próprio em C com Scene-Collective ps4-payload-sdk, compilado na máquina Linux do
+  usuário por SSH (sem Docker/WSL);
   nenhum binário do projeto de referência.
 - 2026-12-06: o PC lê os metadados do PKG e manda ao payload; o payload não faz parse de PKG.
 - 2026-12-06: biblioteca por pastas cadastradas em vez de diálogo do Tkinter.
 - 2026-12-06: detecção do instalado via FTP do GoldHEN (2121) + leitura do param.sfo dos .pkg instalados;
   app.db/addcont.db para nomes e tamanhos.
-- 2026-12-06: suporte a Windows e Linux desde a v1; CI/testes rodam nos dois (Linux via WSL).
+- 2026-12-06: suporte a Windows e Linux desde a v1; testes rodam nos dois (Linux na máquina CachyOS).
+- 2026-12-06: o .bin do payload é versionado em `pc/crates/ps4/payload/` com SHA-256 e VERSION, e embutido
+  no executável; quem só mexe no PC não precisa de Linux. Proteção de pilha e CET desligadas no build
+  (gcc moderno liga por padrão; no PS4 viram chamadas inválidas).
 - 2026-12-06: interface sem framework e sem etapa de build (HTML/CSS/JS servidos pelo executável).
 
 ## Console de teste

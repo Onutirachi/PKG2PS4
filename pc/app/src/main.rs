@@ -1,10 +1,14 @@
 //! PKG2PS4: envia PKGs do PC para o PS4 e instala pela rede.
 
+use std::net::IpAddr;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use pkg2ps4_pkg::{PkgFile, SfoValue};
+use pkg2ps4_ps4::binloader;
+use pkg2ps4_ps4::payload::PayloadClient;
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -30,10 +34,40 @@ enum Command {
         #[arg(long, value_name = "PASTA")]
         icons: Option<PathBuf>,
     },
+    /// Payload no console.
+    Payload {
+        #[command(subcommand)]
+        action: PayloadAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum PayloadAction {
+    /// Envia o payload ao BinLoader do GoldHEN e espera ele responder.
+    Send {
+        /// IP do PS4.
+        #[arg(long)]
+        ip: IpAddr,
+        /// Envia mesmo se já houver um payload respondendo.
+        #[arg(long)]
+        force: bool,
+        /// Envia este arquivo em vez do payload embutido (testes).
+        #[arg(long, value_name = "ARQUIVO")]
+        file: Option<PathBuf>,
+    },
+    /// Verifica se o payload está respondendo.
+    Health {
+        /// IP do PS4.
+        #[arg(long)]
+        ip: IpAddr,
+    },
+    /// Mostra versão e hash do payload embutido.
+    Info,
 }
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
+        Command::Payload { action } => tokio::runtime::Runtime::new()?.block_on(payload(action)),
         Command::Inspect {
             files,
             sfo,
@@ -53,6 +87,71 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+async fn payload(action: PayloadAction) -> anyhow::Result<()> {
+    match action {
+        PayloadAction::Info => {
+            binloader::verify_embedded()?;
+            println!(
+                "payload {} ({} bytes), hash conferido",
+                binloader::PAYLOAD_VERSION.trim(),
+                binloader::PAYLOAD.len()
+            );
+        }
+        PayloadAction::Health { ip } => {
+            let health = PayloadClient::new(ip).health().await?;
+            println!("payload {} respondendo em {ip}", health.version);
+        }
+        PayloadAction::Send { ip, force, file } => {
+            let client = PayloadClient::new(ip);
+            if !force {
+                if let Ok(h) = client.health().await {
+                    println!(
+                        "payload {} já está rodando em {ip}; nada a fazer (use --force)",
+                        h.version
+                    );
+                    return Ok(());
+                }
+            }
+            let bytes = match &file {
+                Some(path) => std::fs::read(path).context("falha ao ler o arquivo do payload")?,
+                None => {
+                    binloader::verify_embedded()?;
+                    binloader::PAYLOAD.to_vec()
+                }
+            };
+            let port = binloader::send(
+                ip,
+                &binloader::BINLOADER_PORTS,
+                &bytes,
+                Duration::from_secs(3),
+            )
+            .await?;
+            println!(
+                "enviado ({} bytes) pelo BinLoader na porta {port}; esperando resposta...",
+                bytes.len()
+            );
+            let start = Instant::now();
+            loop {
+                match client.health().await {
+                    Ok(h) => {
+                        println!(
+                            "payload {} respondendo após {:.1} s",
+                            h.version,
+                            start.elapsed().as_secs_f32()
+                        );
+                        break;
+                    }
+                    Err(e) if start.elapsed() > Duration::from_secs(15) => {
+                        anyhow::bail!("payload enviado, mas não respondeu em 15 s: {e}");
+                    }
+                    Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn inspect(

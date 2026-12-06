@@ -8,6 +8,13 @@ Ferramenta para enviar PKGs do PC para um PS4 com GoldHEN e instalar direto, pel
 - **reference/** — projeto de referência (PS4-rPKG, MIT, por neeitr0n), só local, fora do git.
   Serve para consulta; não copiar o binário do payload dele.
 
+## Máquina Linux de build e testes
+
+- `ssh -i ~/.ssh/ninjoy_cachyos clandini@192.168.0.30` — CachyOS, shell **fish** (use `bash -s <<'EOF'`
+  ou `bash -c` para comandos), gcc 16, cargo, sudo sem senha. Pasta de trabalho: `~/pkg2ps4-build/`.
+- Payload: `bash payload/build-remote.sh` (do Git Bash no Windows) compila lá e publica o .bin no crate `ps4`.
+- Testes no Linux: enviar `pc/` por tar+ssh para `~/pkg2ps4-build/src/` e rodar `cargo test`.
+
 ## Comece sempre por aqui
 
 1. Leia `HANDOFF.md` (estado atual e próximo passo).

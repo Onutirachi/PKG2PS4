@@ -140,3 +140,20 @@ em 0,14 s no total (`pkg2ps4 inspect`).
 - Um update (Crash 1.07 backport) **não tem icon0** → a interface usa o ícone de outro PKG do mesmo TITLE_ID.
 - SYSTEM_VER dos backports continua o original (ex.: 8.50 num backport para 5.05): só informativo.
 - Alguns títulos têm espaços duplos ("Trilogy  Stormy") → normalizar espaços na exibição.
+
+## 7. Primeiro teste no console (T020, 2026-12-06)
+
+PS4 11.00 + GoldHEN 2.4, IP 192.168.0.92. O PC que envia é 192.168.0.10.
+- O payload antigo do projeto de referência (RPI do neeitr0n) continuava residente na **porta 12800**.
+  O nosso payload passou a usar a **12850** para não colidir com nenhum RPI (flatz 12800, rawblue 12801).
+- Depois de carregar o RPI antigo e o nosso por cima, o BinLoader ficou num estado ruim: aceitava o envio
+  (notificação "payload recebido de 192.168.0.10"), mas o payload não executava (nem o log era criado).
+  **Reiniciar o PS4 e recarregar o GoldHEN resolveu.** Não sabemos qual dos envios causou isso.
+- Com o console limpo, o payload 0.1.1 subiu em 0,5 s: `jailbreak()=0`, `get_firmware()=0x44c` (1100),
+  thread criada, bind/listen ok, `/health` estável.
+- Log do payload em `/data/pkg2ps4-payload.log`, lido por FTP (`curl ftp://<ps4>:2121/data/...`).
+  Funciona e foi essencial para diagnosticar.
+- GoldHEN mostra a notificação "payload recebido de <ip>" a cada envio ao BinLoader.
+- Diferenças da 0.1.0 para a 0.1.1 (não sabemos se alguma era necessária, porque o console também foi
+  reiniciado): notificar antes de criar a thread; identificador da thread global e sem detach; accept com
+  estrutura de endereço em vez de NULL.

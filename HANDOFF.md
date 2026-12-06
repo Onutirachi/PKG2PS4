@@ -7,16 +7,14 @@ Atualizado: 2026-12-06 (-03:00)
 (já autorizou começar).
 
 ## Estado
-- Repositório novo (`master`). O projeto de referência fica em `reference/` (com o `.git` original dentro),
-  ignorado pelo git.
-- Console de teste: PS4 11.00, GoldHEN 2.4. PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001 (workspace Rust em `pc/`), T010–T014 (leitura de PKG + `pkg2ps4 inspect`, validado nos 22 PKGs reais).
-
-## Bloqueio
-- T002 (build do payload): o WSL Ubuntu 26.04 não tem gcc/make e o `sudo` pede senha; Docker Desktop parado.
-  Aguardando o usuário escolher: instalar `build-essential` no WSL (eu rodo como root via `wsl -u root`)
-  ou iniciar o Docker Desktop.
+- Console de teste: PS4 11.00, GoldHEN 2.4, IP **192.168.0.92**. PKGs de teste em
+  `E:\Games\Games\#Downloads\PS4` (só leitura).
+- Feito: T001, T002, T010–T014, **T020 (payload rodando no console, porta 12850)**.
+- Testes passam no Windows e no Linux (CachyOS, ver CLAUDE.md).
+- Aprendizados do teste no console: `research.md` §7 (porta 12800 ocupada pelo RPI antigo; BinLoader travado
+  até reiniciar o PS4; log do payload por FTP).
 
 ## Próximo passo
-- Se o T002 seguir bloqueado: T030 (servidor de arquivos com Range), que não depende do console.
-- Depois: T020 (payload "olá" no console — teste em primeiro plano, avisar o usuário antes).
+- T021 (servidor HTTP do payload completo) e T022 (instalação via BGFT) — depois T023 (instalação real,
+  teste em primeiro plano: combinar com o usuário).
+- Em paralelo, sem console: T030 (servidor de arquivos com Range).

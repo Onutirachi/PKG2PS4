@@ -5,8 +5,9 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 
 ## Fase 0 — Base
 - [x] T001 Workspace Rust em `pc/` (crates `pkg`, `ps4`, `server`, binário `pkg2ps4`), lints, `cargo test` rodando.
-- [ ] T002 Estrutura de `payload/` com Dockerfile (Scene-Collective ps4-payload-sdk) e script de build
-      (`payload/build.ps1` → `payload/build/pkg2ps4-payload.bin`).
+- [x] T002 Estrutura de `payload/` (Scene-Collective ps4-payload-sdk fixado em 3b20550) e build:
+      `payload/build.sh` (Linux) e `payload/build-remote.sh` (do Windows, compila na máquina Linux por SSH
+      e publica o .bin em `pc/crates/ps4/payload/`).
 
 ## Fase 1 — Leitura de PKG (sem hardware)
 - [x] T010 Parser do cabeçalho e da entry table (leitura por seek, nunca o arquivo inteiro).
@@ -16,10 +17,11 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [x] T014 Validar com seus PKGs reais (rodo eu, só preciso da pasta).
 
 ## Fase 2 — Payload mínimo `[PS4]`
-- [ ] T020 Payload "olá": notificação no PS4 + `GET /health` na porta 12800; envio ao BinLoader pela CLI
-      (`pkg2ps4 payload send`). `[PS4]`
+- [x] T020 Payload "olá": notificação no PS4 + `GET /health` na porta 12850; envio ao BinLoader pela CLI
+      (`pkg2ps4 payload send`); log em `/data/pkg2ps4-payload.log`. `[PS4]` validado no 11.00.
 - [ ] T021 Servidor HTTP do payload: roteamento exato, JSON escapado, multithread, proteção contra dupla
-      execução, `/api/shutdown`, refazer socket quando cair.
+      execução, `/api/shutdown`, refazer socket quando cair. Log com limite de tamanho (sem uma linha por
+      conexão).
 - [ ] T022 `/api/install` (BGFT: jogo, DLC, patch) com metadados vindos do PC; `/api/task/progress`;
       pause/resume/stop/unregister; `/api/app/exists`.
 - [ ] T023 Teste de instalação real pela CLI (`pkg2ps4 install <arquivo>`) com servidor de arquivos simples. `[PS4]`
