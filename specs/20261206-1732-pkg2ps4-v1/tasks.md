@@ -24,7 +24,7 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       conexão).
 - [x] T022 `/api/install` (BGFT: jogo, DLC, patch) com metadados vindos do PC; `/api/task/progress`;
       pause/resume/stop/unregister; `/api/app/exists`.
-- [~] T023 Teste de instalação real pela CLI (`pkg2ps4 install <arquivo>`) com servidor de arquivos simples. `[PS4]` — DLC pequena ok; falta um jogo grande comparando a % com a tela do PS4.
+- [x] T023 Teste de instalação real pela CLI (`pkg2ps4 install <arquivo>`) com servidor de arquivos simples. `[PS4]` — DLC ok; CoD BO2 (32,5 GB) ok, % do console = % do PC = barra do PS4. O sinal de fim pelo console ficou sem medir (payload caiu, research §10): medir na próxima instalação.
 - [ ] T024 Teste de rest mode: payload continua vivo? reconecta? `[PS4]`
 
 ## Fase 3 — Servidor de arquivos e orquestração (PC)
@@ -44,8 +44,8 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       Testes com servidor FTP simulado. (`ps4::ftp` + `pkg2ps4 ftp ls|size|get`; validado no console, research §9.)
 - [~] T042 Varredura do instalado (interno + externo): app/patch/addcont, param.sfo dos .pkg instalados,
       ícones do appmeta, app.db/addcont.db só leitura. `[PS4]` para validar.
-      (`ps4::installed` + `pkg2ps4 installed`: resultado certo no console, mas 149 s a partir do Windows e
-      o payload morreu durante as varreduras — research §9 e §10. Decidir: FTP ou listagem pelo payload.)
+      (`ps4::installed` + `pkg2ps4 installed`: 27 itens em 4,2 s com a rede ociosa. Falta: descartar que o
+      FTP derrubou o payload (research §10) e ligar ao servidor/interface.)
 - [ ] T043 Comparação biblioteca × instalado (selos: novo, instalado, update, mais novo, base ausente).
 
 ## Fase 5 — Interface

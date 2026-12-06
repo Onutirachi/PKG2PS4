@@ -9,7 +9,7 @@ Atualizado: 2026-12-06 (-03:00)
 ## Estado
 - Console de teste: PS4 11.00, GoldHEN 2.4, IP **192.168.0.92**. PKGs de teste em
   `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020, T021, T022, T030, T032, T033, T041.
+- Feito: T001, T002, T010–T014, T020, T021, T022, T023, T030, T032, T033, T041.
 - Payload 0.2.0 (T021/T022) compilado, ainda não testado no console: 4 threads aceitando na 12850, rotas
   exatas (`/health`, `/api/install`, `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`,
   `PUT /api/icon/<cid>`, `/api/shutdown`), log com limite. Testes nativos do JSON em `payload/tests/`.
@@ -26,16 +26,16 @@ Atualizado: 2026-12-06 (-03:00)
   "Permitir").
 
 ## Próximo passo
-- T023: CoD Black Ops II terminando pela CLI; % do console = % do PC = barra do PS4 até o payload morrer
-  (49,7%). Como o console sinaliza o fim ficou sem medir: repetir numa próxima instalação.
+- CoD Black Ops II instalado ("Pronto para usar" ~1 min após o PC servir 100%). Como o console sinaliza o
+  fim pela API ficou sem medir: medir na próxima instalação (o payload estava caído).
 - Ao reiniciar o PS4 (quando o usuário quiser): T024 + investigação de §10 (instalar sem FTP; FTP com
-  payload ocioso). Perguntar ao usuário se o PC está no Wi-Fi.
-- Decidir com o usuário: varredura do instalado pelo FTP do GoldHEN ou por rotas de leitura no nosso
-  payload (listar/ler arquivos localmente, sem a latência do FTP).
+  payload ocioso). Se o FTP derrubar o payload, mover a varredura para rotas de leitura no nosso payload.
+- Medir a velocidade servindo o PKG da máquina Linux (separar limite do PS4/switch × PC).
 - FTP (T041): `ps4::ftp`, validado no console; SIZE do GoldHEN é truncado em 32 bits (usar LIST), não há
   ABOR. Ver research.md §9.
-- Instalado (T042, parcial): `ps4::installed` + `pkg2ps4 installed --ip` lista certo (26 itens), mas leva
-  149 s a partir do Windows (latência ~300 ms do PC na rede; do Linux é 5 ms).
+- Instalado (T042, parcial): `ps4::installed` + `pkg2ps4 installed --ip` lista certo, 27 itens em 4,2 s
+  (rede ociosa). Durante uma instalação fica lento (~300 ms por resposta: a rede do PC está ocupada com o
+  PKG). Tudo é cabeado; os ~12 MB/s podem vir de um elo de 100 Mbit/s ou do bridge do Hyper-V (§9).
 - **Incidente (research §10):** durante a instalação do CoD o payload morreu (as duas instâncias) enquanto
   eu rodava varreduras pelo FTP; o download seguiu. Reenviar não funciona (BinLoader aceita mas não roda)
   até reiniciar o PS4.

@@ -188,10 +188,13 @@ DLC "GTA V: Pre-order Cash Bonus" (PS4AC, 1,6 MB) instalada com `pkg2ps4 install
   conexão de dados e esperar a `426 Connection closed; transfer aborted.` Mandar ABOR desalinha as
   respostas seguintes (o 502 atrasado vira resposta do próximo comando).
 - Uma sessão por vez: uma conexão nova logo depois de outra pode ser recusada por alguns instantes.
-- Varredura completa (`pkg2ps4 installed`): 26 itens (13 jogos, 8 updates, 5 DLCs), nomes e versões
-  certos, mas **149 s a partir do Windows**: cada resposta leva ~300 ms. Do Linux, as mesmas respostas
-  levam 5 ms — a latência é do PC (ping Windows→PS4 287 ms; Linux→PC 313 ms; Linux→PS4 5 ms). Provável
-  Wi-Fi do PC com economia de energia; explica também os ~12 MB/s da instalação.
+- Varredura completa (`pkg2ps4 installed`): com a rede ociosa, **27 itens em 4,2 s** (nomes e versões
+  certos). Durante a instalação do CoD a mesma varredura levou 149 s: cada resposta levava ~300 ms porque o
+  PC estava mandando o PKG a toda velocidade e os outros pacotes esperavam na fila (ping Windows→PS4 287 ms e
+  Linux→PC 313 ms durante a transferência; 0 ms depois). Tudo é cabeado (confirmado pelo usuário).
+- O PC sai para a rede pelo switch virtual do Hyper-V (`vEthernet (Ethernet Bridge)` sobre a Intel I225-V
+  de 1 Gbps). A instalação ficou em ~12 MB/s (~100 Mbit/s): suspeitar de um elo de 100 Mbit/s (porta do
+  switch/cabo do PS4) ou do bridge; medir servindo o mesmo PKG da máquina Linux.
 - Testes do Windows pelo Git Bash: caminhos como `/user/app` passados ao executável viram
   `C:/Program Files/Git/user/app`; usar `MSYS_NO_PATHCONV=1`.
 
@@ -204,6 +207,9 @@ DLC "GTA V: Pre-order Cash Bonus" (PS4AC, 1,6 MB) instalada com `pkg2ps4 install
   com ABOR que o servidor não implementa; uma conexão recusada e um timeout de 10 s logo antes).
 - Reenviar o payload depois disso: o BinLoader (9090) aceita os bytes, mas o `_main` não roda (nenhuma
   linha no log, nenhuma porta aberta) — o mesmo sintoma de §7, que só passou reiniciando o PS4.
+- Resultado: o PC terminou de servir os 32,5 GB em 2773 s (~11,7 MB/s médios) e, ~1 min depois, o PS4
+  mostrava "Pronto para usar. Call of Duty®: Black Ops II" em Notificações. A instalação real funciona de
+  ponta a ponta mesmo sem o payload acompanhando; a fase "instalando" depois da transferência é curta.
 - Hipóteses: (a) o processo que hospeda os payloads do GoldHEN caiu ou travou, levando as duas instâncias;
   (b) algo no nosso payload (ex.: chamadas de progresso por ~23 min) derrubou o processo; (c) o uso do FTP
   afetou o mesmo processo. Investigar no T024: depois de reiniciar, (1) instalar sem usar FTP e ver se o
