@@ -54,7 +54,9 @@ pub async fn ensure_payload(
     }
 
     binloader::verify_embedded()?;
-    report(format!("enviando o payload {wanted} ao BinLoader do GoldHEN"));
+    report(format!(
+        "enviando o payload {wanted} ao BinLoader do GoldHEN"
+    ));
     let port = binloader::send(
         ip,
         &binloader::BINLOADER_PORTS,

@@ -40,8 +40,8 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 
 ## Fase 4 — Biblioteca e instalado
 - [ ] T040 Pastas da biblioteca: varredura, cache de metadados e ícones, atualização incremental.
-- [ ] T041 Cliente FTP mínimo (PASV, LIST, SIZE, RETR parcial, ABOR) tolerante às manias do FTPS4.
-      Testes com servidor FTP simulado.
+- [x] T041 Cliente FTP mínimo (PASV, LIST, SIZE, RETR parcial, ABOR) tolerante às manias do FTPS4.
+      Testes com servidor FTP simulado. (`ps4::ftp` + `pkg2ps4 ftp ls|size|get`; validado no console, research §9.)
 - [ ] T042 Varredura do instalado (interno + externo): app/patch/addcont, param.sfo dos .pkg instalados,
       ícones do appmeta, app.db/addcont.db só leitura. `[PS4]` para validar.
 - [ ] T043 Comparação biblioteca × instalado (selos: novo, instalado, update, mais novo, base ausente).

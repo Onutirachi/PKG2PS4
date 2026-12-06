@@ -66,10 +66,36 @@ enum Command {
         #[arg(long, default_value_t = 12860)]
         file_port: u16,
     },
+    /// FTP do GoldHEN no console (só leitura, para diagnóstico).
+    Ftp {
+        /// IP do PS4.
+        #[arg(long)]
+        ip: IpAddr,
+        #[command(subcommand)]
+        action: FtpAction,
+    },
     /// Payload no console.
     Payload {
         #[command(subcommand)]
         action: PayloadAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum FtpAction {
+    /// Lista uma pasta.
+    Ls { path: String },
+    /// Tamanho de um arquivo.
+    Size { path: String },
+    /// Lê um pedaço de um arquivo e salva no disco.
+    Get {
+        path: String,
+        /// Arquivo de saída.
+        out: PathBuf,
+        #[arg(long, default_value_t = 0)]
+        offset: u64,
+        #[arg(long, default_value_t = 65536)]
+        len: usize,
     },
 }
 
@@ -112,6 +138,7 @@ enum PayloadAction {
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Payload { action } => tokio::runtime::Runtime::new()?.block_on(payload(action)),
+        Command::Ftp { ip, action } => tokio::runtime::Runtime::new()?.block_on(ftp(ip, action)),
         Command::Install {
             ip,
             file,
@@ -202,6 +229,32 @@ async fn payload(action: PayloadAction) -> anyhow::Result<()> {
             println!("(use: curl {url})");
         }
     }
+    Ok(())
+}
+
+async fn ftp(ip: IpAddr, action: FtpAction) -> anyhow::Result<()> {
+    use pkg2ps4_ps4::ftp::{FTP_PORT, FtpClient};
+    let mut c = FtpClient::connect((ip, FTP_PORT).into()).await?;
+    match action {
+        FtpAction::Ls { path } => {
+            for e in c.list(&path).await? {
+                let kind = if e.is_dir { "d" } else { "-" };
+                println!("{kind} {:>14} {}", e.size, e.name);
+            }
+        }
+        FtpAction::Size { path } => println!("{}", c.size(&path).await?),
+        FtpAction::Get {
+            path,
+            out,
+            offset,
+            len,
+        } => {
+            let data = c.read_range(&path, offset, len).await?;
+            std::fs::write(&out, &data)?;
+            println!("{} bytes salvos em {}", data.len(), out.display());
+        }
+    }
+    c.quit().await;
     Ok(())
 }
 

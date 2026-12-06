@@ -3,6 +3,7 @@
 pub mod binloader;
 pub mod console;
 pub mod errors;
+pub mod ftp;
 pub mod payload;
 
 /// Porta principal do nosso payload no console.

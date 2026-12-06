@@ -9,7 +9,7 @@ Atualizado: 2026-12-06 (-03:00)
 ## Estado
 - Console de teste: PS4 11.00, GoldHEN 2.4, IP **192.168.0.92**. PKGs de teste em
   `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020, T021, T022, T030, T032, T033.
+- Feito: T001, T002, T010–T014, T020, T021, T022, T030, T032, T033, T041.
 - Payload 0.2.0 (T021/T022) compilado, ainda não testado no console: 4 threads aceitando na 12850, rotas
   exatas (`/health`, `/api/install`, `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`,
   `PUT /api/icon/<cid>`, `/api/shutdown`), log com limite. Testes nativos do JSON em `payload/tests/`.
@@ -29,5 +29,7 @@ Atualizado: 2026-12-06 (-03:00)
 - T023: instalação grande (CoD Black Ops II, 30 GB) em andamento pela CLI; % do console = % do PC = barra do
   PS4 (print aos 3,4%). Ao terminar: registrar em research.md §8 como o console sinaliza o fim e ajustar a
   regra de "concluído" (spec, Decisões).
-- Depois: testar `pkg2ps4 serve` com o console (adicionar um PKG pequeno pela API), e seguir para T040/T041
-  (biblioteca e FTP) ou T050 (interface).
+- FTP (T041): `ps4::ftp`, validado no console; SIZE do GoldHEN é truncado em 32 bits (usar LIST). Ver
+  research.md §9.
+- Depois: testar `pkg2ps4 serve` com o console (adicionar um PKG pequeno pela API); seguir com T042
+  (varredura do instalado pelo FTP) e T040 (biblioteca).

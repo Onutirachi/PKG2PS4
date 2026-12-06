@@ -148,23 +148,20 @@ async fn events(
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     let (jobs, rx) = q.snapshot_and_subscribe();
     let first = Some(snapshot_event(&jobs));
-    let stream = futures_util::stream::unfold(
-        (first, rx, q),
-        |(first, mut rx, q)| async move {
-            if let Some(ev) = first {
-                return Some((Ok(ev), (None, rx, q)));
+    let stream = futures_util::stream::unfold((first, rx, q), |(first, mut rx, q)| async move {
+        if let Some(ev) = first {
+            return Some((Ok(ev), (None, rx, q)));
+        }
+        match rx.recv().await {
+            Ok(e) => Some((Ok(json_event(&e)), (None, rx, q))),
+            Err(RecvError::Lagged(_)) => {
+                // Ficou para trás: manda tudo de novo.
+                let (jobs, rx) = q.snapshot_and_subscribe();
+                Some((Ok(snapshot_event(&jobs)), (None, rx, q)))
             }
-            match rx.recv().await {
-                Ok(e) => Some((Ok(json_event(&e)), (None, rx, q))),
-                Err(RecvError::Lagged(_)) => {
-                    // Ficou para trás: manda tudo de novo.
-                    let (jobs, rx) = q.snapshot_and_subscribe();
-                    Some((Ok(snapshot_event(&jobs)), (None, rx, q)))
-                }
-                Err(RecvError::Closed) => None,
-            }
-        },
-    );
+            Err(RecvError::Closed) => None,
+        }
+    });
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 

@@ -173,3 +173,16 @@ DLC "GTA V: Pre-order Cash Bonus" (PS4AC, 1,6 MB) instalada com `pkg2ps4 install
   0.2.1 e o build agora falha se houver seções `.data.rel*`/`.got`.
 - Payload antigo travado na porta: o novo usa a próxima livre (12850–12853) e o PC procura em todas.
   Evita reiniciar o PS4 quando uma versão antiga não aceita `/api/shutdown`.
+
+## 9. FTP do GoldHEN na prática (T041, 2026-12-06)
+- Banner: `220 GoldHEN FTP server v2.2`. `USER anonymous` responde **230** direto (sem PASS). Sem EPSV
+  (502); PASV responde com o IP real do console. `TYPE I`, `CWD` (absoluto e relativo), `PWD`, `REST`,
+  `RETR`, `ABOR` funcionam; leitura parcial com ABOR deixa a conexão de controle usável.
+- **SIZE é truncado em 32 bits**: `/user/app/CUSA00411/app.pkg` tem 44.755.910.656 bytes no LIST e
+  1.806.237.696 no SIZE (= valor mod 2³²). Tamanho confiável só pelo LIST.
+- `LIST` traz `.` e `..`; linhas no formato `drwx------ 2 0 0 512 Dec  6 2026 CUSA00411`.
+- `/user/app/<TITLE_ID>/` tem `app.pkg`, `app.pbm`, `app.json`, `app.xml`. Em `/user/app` também aparecem
+  pastas de sistema (`NPXS39041`), de PS2 (`SLUS21351`) e `gbt`.
+- `/mnt` lista `ext0` (tamanho 0 neste momento), `usb0`…`usb7`, `disc`, `pfs`, `sandbox`, `rnps`.
+- Testes do Windows pelo Git Bash: caminhos como `/user/app` passados ao executável viram
+  `C:/Program Files/Git/user/app`; usar `MSYS_NO_PATHCONV=1`.

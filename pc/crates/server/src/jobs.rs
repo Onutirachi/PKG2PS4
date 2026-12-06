@@ -326,7 +326,9 @@ impl Queue {
             inner.dirty = true;
             job
         };
-        self.emit(Event::Job { job: Box::new(job.clone()) });
+        self.emit(Event::Job {
+            job: Box::new(job.clone()),
+        });
         self.save();
         self.wake.notify_one();
         Ok(job)
@@ -352,7 +354,9 @@ impl Queue {
                 (UserRequest::Cancel, _) => job.request = Some(req),
                 (UserRequest::Pause, JobState::Transferring) => job.request = Some(req),
                 (UserRequest::Pause, _) => {
-                    return Err(QueueError::Invalid("só dá para pausar durante a transferência"));
+                    return Err(QueueError::Invalid(
+                        "só dá para pausar durante a transferência",
+                    ));
                 }
                 (UserRequest::Resume, JobState::Paused) => job.request = Some(req),
                 (UserRequest::Resume, _) => {
@@ -364,7 +368,9 @@ impl Queue {
             inner.dirty = true;
             job
         };
-        self.emit(Event::Job { job: Box::new(job.clone()) });
+        self.emit(Event::Job {
+            job: Box::new(job.clone()),
+        });
         self.save();
         self.wake.notify_one();
         Ok(job)
@@ -432,7 +438,9 @@ impl Queue {
             inner.dirty = true;
             job
         };
-        self.emit(Event::Job { job: Box::new(job.clone()) });
+        self.emit(Event::Job {
+            job: Box::new(job.clone()),
+        });
         match save {
             Save::Now => self.save(),
             Save::Later => self.flush_if_due(),
@@ -508,7 +516,10 @@ mod tests {
         let q = Queue::in_memory();
         let a = q.add(new_job("a")).unwrap();
         q.add(new_job("b")).unwrap();
-        assert!(matches!(q.add(new_job("a")), Err(QueueError::AlreadyQueued)));
+        assert!(matches!(
+            q.add(new_job("a")),
+            Err(QueueError::AlreadyQueued)
+        ));
         let ids: Vec<_> = q.list().into_iter().map(|j| j.title).collect();
         assert_eq!(ids, ["a", "b"]);
         // Depois de terminado, o mesmo arquivo pode voltar.
@@ -581,7 +592,10 @@ mod tests {
         assert_eq!(ja.state, JobState::Transferring);
         assert_eq!(ja.task_id, Some(7));
         assert_eq!(ja.file_token, a.file_token);
-        assert_eq!(ja.progress.percent, 0.0, "progresso só grava depois de alguns segundos");
+        assert_eq!(
+            ja.progress.percent, 0.0,
+            "progresso só grava depois de alguns segundos"
+        );
         // ...e quem estava começando volta para a fila.
         assert_eq!(q.get(&b.id).unwrap().state, JobState::Queued);
     }
@@ -597,6 +611,9 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
-        assert!(names.iter().any(|n| n.starts_with("queue.bad-")), "{names:?}");
+        assert!(
+            names.iter().any(|n| n.starts_with("queue.bad-")),
+            "{names:?}"
+        );
     }
 }

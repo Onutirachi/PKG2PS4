@@ -106,10 +106,7 @@ impl Ps4Console {
     }
 
     /// Esquece o cliente quando ele para de responder (o payload pode voltar em outra porta).
-    async fn check<T>(
-        &self,
-        r: Result<T, pkg2ps4_ps4::payload::Error>,
-    ) -> Result<T, ConsoleError> {
+    async fn check<T>(&self, r: Result<T, pkg2ps4_ps4::payload::Error>) -> Result<T, ConsoleError> {
         let r = r.map_err(ConsoleError::from);
         if matches!(&r, Err(e) if e.code.is_none()) {
             *self.client.lock().await = None;
@@ -265,7 +262,8 @@ impl<C: Console> Worker<C> {
                 self.start(next).await;
             }
         }
-        self.runtime.retain(|id, _| jobs.iter().any(|j| &j.id == id));
+        self.runtime
+            .retain(|id, _| jobs.iter().any(|j| &j.id == id));
         self.queue.flush_if_due();
     }
 
@@ -349,7 +347,9 @@ impl<C: Console> Worker<C> {
             rt.last_sent = Some((s.bytes_sent, now));
         }
         let speed = rt.speed as u64;
-        let pc_done = stats.as_ref().map_or(job.progress.pc_done, |s| s.distinct_bytes);
+        let pc_done = stats
+            .as_ref()
+            .map_or(job.progress.pc_done, |s| s.distinct_bytes);
         let pc_active = stats.as_ref().map_or(0, |s| s.active);
 
         match self.console.progress(task_id).await {
@@ -487,11 +487,7 @@ impl<C: Console> Worker<C> {
 
         self.set_step(&id, JobState::Sending, "enviando o pedido ao console");
         let icon = match file.info.icon.clone() {
-            Some(png) => match self
-                .console
-                .upload_icon(file.info.content_id(), png)
-                .await
-            {
+            Some(png) => match self.console.upload_icon(file.info.content_id(), png).await {
                 Ok(p) => Some(p),
                 Err(e) => {
                     tracing::warn!("ícone de {} não enviado: {e}", job.content_id);
@@ -721,7 +717,11 @@ mod tests {
 
         /// Cria um PKG sintético e põe na fila.
         fn add(&self, name: &str, content_type: Option<u32>) -> Job {
-            let cid = format!("UP0001-CUSA0000{}_00-{:0>16}", name.len(), name.to_uppercase());
+            let cid = format!(
+                "UP0001-CUSA0000{}_00-{:0>16}",
+                name.len(),
+                name.to_uppercase()
+            );
             let sfo = SfoBuilder::new()
                 .text("TITLE", &format!("Jogo  {name}"))
                 .text("TITLE_ID", "CUSA00001")
@@ -994,7 +994,9 @@ mod tests {
         let queue = Arc::new(Queue::open(&s.dir.join("queue.json")).unwrap());
         let files = FileRegistry::new();
         let mut w = Worker::new(queue.clone(), s.console.clone(), files.clone(), config());
-        let served = files.get(&job.file_token).expect("volta a servir com o mesmo token");
+        let served = files
+            .get(&job.file_token)
+            .expect("volta a servir com o mesmo token");
         assert_eq!(served.path, job.path);
 
         s.console.set(task, job.size / 2, job.size);
