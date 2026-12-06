@@ -8,6 +8,11 @@ license.workspace = true
 
 [dependencies]
 axum.workspace = true
+pkg2ps4-pkg.workspace = true
+pkg2ps4-ps4.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 futures-util.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
@@ -16,6 +21,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+pkg2ps4-pkg = { workspace = true, features = ["testing"] }
 reqwest.workspace = true
 tempfile.workspace = true
 

@@ -128,6 +128,19 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   no executável; quem só mexe no PC não precisa de Linux. Proteção de pilha e CET desligadas no build
   (gcc moderno liga por padrão; no PS4 viram chamadas inválidas).
 - 2026-12-06: interface sem framework e sem etapa de build (HTML/CSS/JS servidos pelo executável).
+- 2026-12-06: fila (T032) — só um item começa ou transfere por vez, na ordem; um item pausado libera a vez.
+  Pausar/retomar/cancelar ficam gravados no item e o worker aplica no console na volta seguinte (nenhuma
+  requisição da interface espera o console); com o console fora do ar o pedido espera. Cancelar um item
+  que ainda não chegou ao console vale na hora.
+- 2026-12-06: estado da fila em `queue.json` no diretório de dados, gravado em temporário + renomear; mudança
+  de estado grava na hora, progresso no máximo a cada 5 s. Arquivo ilegível vira `queue.bad-<ts>` e a fila
+  começa vazia. Ao reiniciar, quem estava começando volta para a fila; quem já tinha tarefa no console volta
+  a ser servido com o mesmo token de URL e acompanhado pelo task_id (sem reinstalar).
+- 2026-12-06: "concluído" = o console recebeu todos os bytes e não há conexão aberta no PC por 15 s (estado
+  "instalando" nesse intervalo); tarefa que some depois de receber tudo também conta como concluída, antes
+  disso é falha. A confirmar com a instalação grande (T023).
+- 2026-12-06: console fora do ar ao começar um item: volta para a fila e tenta de novo em 30 s. Durante uma
+  transferência: tenta recolocar o payload no máximo a cada 30 s e mantém o item como está.
 
 ## Console de teste
 - PS4 no firmware **11.00**, GoldHEN **2.4** (build exata a confirmar: 2.4b17 ou b18; ambas suportam 11.00).

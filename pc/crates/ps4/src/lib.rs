@@ -1,6 +1,7 @@
 //! Comunicação com o PS4: payload, BinLoader e FTP do GoldHEN.
 
 pub mod binloader;
+pub mod console;
 pub mod errors;
 pub mod payload;
 

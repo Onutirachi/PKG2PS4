@@ -1,94 +1,21 @@
 //! `pkg2ps4 install`: instala um PKG no console pela linha de comando (teste ponta a ponta).
 
-use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
-use pkg2ps4_pkg::{PkgFile, PkgKind, header};
-use pkg2ps4_ps4::binloader;
+use pkg2ps4_pkg::PkgFile;
+use pkg2ps4_ps4::console::{self, local_ip_towards};
 use pkg2ps4_ps4::payload::{InstallRequest, PayloadClient, TaskOp, TaskProgress};
 use pkg2ps4_server::files::{FileRegistry, ServedFile};
+use pkg2ps4_server::worker::install_params;
 
-/// IP desta máquina na rota até o console.
-pub fn local_ip_towards(target: IpAddr) -> anyhow::Result<IpAddr> {
-    let sock = UdpSocket::bind(("0.0.0.0", 0))?;
-    sock.connect((target, 9))?;
-    Ok(sock.local_addr()?.ip())
-}
-
-/// Garante que o nosso payload (na versão embutida) está rodando no console.
-///
-/// Procura em todas as portas; se achar a versão certa, usa. Senão, pede para as antigas encerrarem
-/// (as que não aceitarem continuam presas na porta delas, e a nova usa a próxima livre) e envia a nova.
+/// Garante que o nosso payload (na versão embutida) está rodando no console, mostrando as etapas.
 pub async fn ensure_payload(ip: IpAddr, force: bool) -> anyhow::Result<PayloadClient> {
-    let wanted = binloader::PAYLOAD_VERSION.trim();
-    let found = PayloadClient::discover(ip).await;
-    if !force {
-        if let Some((client, h)) = found.iter().find(|(_, h)| h.version == wanted) {
-            println!(
-                "payload {} já está rodando em {} (fw {})",
-                h.version,
-                client.base(),
-                h.fw.as_deref().unwrap_or("?")
-            );
-            return Ok(client.clone());
-        }
-    }
-    for (client, h) in &found {
-        match client.shutdown().await {
-            Ok(()) => println!("payload {} em {} encerrado", h.version, client.base()),
-            Err(e) => println!(
-                "aviso: payload {} em {} não aceitou encerrar ({e}); a versão nova usará outra porta",
-                h.version,
-                client.base()
-            ),
-        }
-    }
-    if !found.is_empty() {
-        tokio::time::sleep(Duration::from_millis(800)).await;
-    }
-
-    binloader::verify_embedded()?;
-    let port = binloader::send(
-        ip,
-        &binloader::BINLOADER_PORTS,
-        binloader::PAYLOAD,
-        Duration::from_secs(3),
-    )
-    .await?;
-    println!("payload {wanted} enviado pelo BinLoader (porta {port})");
-    let start = Instant::now();
-    loop {
-        let found = PayloadClient::discover(ip).await;
-        if let Some((client, h)) = found.into_iter().find(|(_, h)| h.version == wanted) {
-            println!(
-                "payload {} respondendo em {} (fw {})",
-                h.version,
-                client.base(),
-                h.fw.as_deref().unwrap_or("?")
-            );
-            return Ok(client);
-        }
-        if start.elapsed() > Duration::from_secs(15) {
-            bail!(
-                "payload enviado, mas não respondeu em 15 s (veja o log: curl ftp://{ip}:2121/data/pkg2ps4-payload.log)"
-            );
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
-}
-
-fn package_type(file: &PkgFile) -> (&'static str, bool) {
-    let h = &file.info.header;
-    let is_patch = file.info.kind == PkgKind::Patch || h.has_patch_flags();
-    let t = match h.content_type {
-        header::CONTENT_TYPE_AC => "PS4AC",
-        header::CONTENT_TYPE_AL => "PS4AL",
-        header::CONTENT_TYPE_DP => "PS4DP",
-        _ => "PS4GD",
-    };
-    (t, is_patch)
+    let client = console::ensure_payload(ip, force, &|msg| println!("{msg}")).await?;
+    println!("payload em {}", client.base());
+    Ok(client)
 }
 
 pub async fn run(ip: IpAddr, path: &Path, port: u16, no_icon: bool) -> anyhow::Result<()> {
@@ -103,7 +30,7 @@ pub async fn run(ip: IpAddr, path: &Path, port: u16, no_icon: bool) -> anyhow::R
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let (ptype, is_patch) = package_type(&file);
+    let (ptype, is_patch) = install_params(&file);
     println!(
         "{title} — {} {} ({}, {:.2} GB)",
         info.kind.label(),

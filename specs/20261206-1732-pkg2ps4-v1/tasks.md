@@ -32,7 +32,8 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       contagem de bytes por intervalos distintos. Testes.
 - [ ] T031 Cliente do payload + envio ao BinLoader + códigos de erro BGFT em português. Testes com payload
       simulado.
-- [ ] T032 Fila e máquina de estados das tarefas; persistência em disco; retomada após reiniciar o servidor.
+- [x] T032 Fila e máquina de estados das tarefas; persistência em disco; retomada após reiniciar o servidor.
+      (`server::jobs` + `server::worker`, testado com console simulado; falta ligar ao servidor web.)
 - [ ] T033 Consulta de progresso no console (1 s) + progresso do lado do PC; eventos SSE.
 - [ ] T034 Manifesto JSON para PKG dividido. `[PS4]` para validar.
 
