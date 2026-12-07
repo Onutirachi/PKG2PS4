@@ -746,6 +746,37 @@ impl Queue {
         }
     }
 
+    /// Anota uma falha em `failures.log` (um JSON por linha), ao lado do arquivo da fila. O "Tentar de
+    /// novo" apaga o erro do item; o log guarda o histórico para diagnóstico.
+    pub fn log_failure(&self, job: &Job) {
+        let Some(path) = &self.path else { return };
+        let log = path.with_file_name("failures.log");
+        let line = serde_json::json!({
+            "at": now_secs(),
+            "id": job.id,
+            "content_id": job.content_id,
+            "title": job.title,
+            "path": job.path,
+            "task_id": job.task_id,
+            "error": job.error,
+            "error_code": job.error_code.map(|c| format!("0x{c:08x}")),
+        });
+        let result = (|| {
+            use std::io::Write;
+            if let Some(dir) = log.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log)?;
+            writeln!(f, "{line}")
+        })();
+        if let Err(e) = result {
+            tracing::warn!("falha ao anotar em {}: {e}", log.display());
+        }
+    }
+
     fn emit(&self, event: Event) {
         // Sem ninguém ouvindo não é erro.
         let _ = self.events.send(event);
@@ -1068,6 +1099,38 @@ mod tests {
         );
         // ...e quem estava começando volta para a fila.
         assert_eq!(q.get(&b.id).unwrap().state, JobState::Queued);
+    }
+
+    #[test]
+    fn failures_are_appended_to_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data").join("queue.json");
+        let q = Queue::open(&path).unwrap();
+        let a = q.add(new_job("a")).unwrap();
+        for msg in ["primeira", "segunda"] {
+            let j = q
+                .update(&a.id, Save::Now, |j| {
+                    j.state = JobState::Failed;
+                    j.task_id = Some(103);
+                    j.error = Some(msg.into());
+                    j.error_code = Some(0x8099_0004);
+                })
+                .unwrap();
+            q.log_failure(&j);
+        }
+        let text = std::fs::read_to_string(dir.path().join("data").join("failures.log")).unwrap();
+        let lines: Vec<serde_json::Value> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["error"], "primeira");
+        assert_eq!(lines[1]["error"], "segunda");
+        assert_eq!(lines[1]["error_code"], "0x80990004");
+        assert_eq!(lines[1]["task_id"], 103);
+        assert_eq!(lines[1]["content_id"], a.content_id);
+        // Sem arquivo da fila, não grava nada (nem falha).
+        Queue::in_memory().log_failure(&a);
     }
 
     #[test]

@@ -591,6 +591,9 @@ impl<C: Console> Worker<C> {
             }
         });
         if let Some(job) = job {
+            if state == JobState::Failed {
+                self.queue.log_failure(&job);
+            }
             self.files.remove(&job.file_token);
         }
         self.runtime.remove(id);

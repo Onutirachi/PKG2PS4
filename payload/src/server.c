@@ -1,4 +1,4 @@
-// Servidor HTTP do payload: rotas exatas, JSON, várias threads aceitando na mesma porta.
+// Servidor HTTP do payload: rotas exatas, JSON, uma thread de escuta e várias de trabalho.
 //
 // Rotas:
 //   GET  /health                -> {"ok":true,"service":"pkg2ps4","version":"x","fw":"11.00"}
@@ -30,9 +30,7 @@
 
 static volatile int g_running = 1;
 static int g_port;
-static int g_listen_fd = -1;
-static int g_listen_gen;
-static ScePthreadMutex g_listen_lock;
+static int g_listen_fd = -1;  // só a thread de escuta usa (depois de server_start)
 static ScePthread g_workers[PKG2PS4_WORKERS];
 
 typedef struct {
@@ -332,13 +330,13 @@ static void route_icon(request_t *r, const char *content_id) {
   respond(r->fd, 200, body);
 }
 
-static void close_listener(void);
+static void poke_acceptor(void);
 
 static void route_shutdown(request_t *r) {
   LOG("server: encerramento pedido");
   respond_ok(r->fd);
   g_running = 0;
-  close_listener();
+  poke_acceptor();
   printf_notification("PKG2PS4 encerrado");
 }
 
@@ -427,6 +425,11 @@ static int open_listener(int port) {
     LOG("server: socket=0x%x", fd);
     return fd;
   }
+  // Reabrir a porta logo depois de fechar: conexões em TIME_WAIT não podem bloquear o bind. Não deixa
+  // duas escutas na mesma porta (sem SO_REUSEPORT), então a busca da porta livre segue valendo.
+  int one = 1;
+  int rrc = sceNetSetsockopt(fd, SOL_SOCKET, SCE_NET_SO_REUSEADDR, &one, sizeof(one));
+  if (rrc < 0) LOG("server: SO_REUSEADDR=0x%x", rrc);
   struct sockaddr_in addr;
   memset(&addr, 0, sizeof(addr));
   addr.sin_len = sizeof(addr);
@@ -443,81 +446,145 @@ static int open_listener(int port) {
   return fd;
 }
 
-static void close_listener(void) {
-  scePthreadMutexLock(&g_listen_lock);
+// ---------------------------------------------------------------- aceitação e threads
+//
+// Uma thread só (a de escuta) chama accept e é a única dona do socket de escuta; as threads de
+// trabalho pegam as conexões de uma fila curta. Antes as 4 threads aceitavam no mesmo socket: quando
+// uma o refazia, as outras presas no accept o mantinham escutando (sceNetSocketAbort não as acorda
+// com certeza, conferido no console) e o bind novo dava EADDRINUSE por minutos (T036).
+
+#define CONN_QUEUE 32
+
+static ScePthread g_acceptor;
+static ScePthreadMutex g_queue_lock;
+static int g_queue[CONN_QUEUE];
+static int g_queue_head;
+static int g_queue_len;
+
+static int queue_push(int fd) {
+  int ok = 0;
+  scePthreadMutexLock(&g_queue_lock);
+  if (g_queue_len < CONN_QUEUE) {
+    g_queue[(g_queue_head + g_queue_len) % CONN_QUEUE] = fd;
+    g_queue_len++;
+    ok = 1;
+  }
+  scePthreadMutexUnlock(&g_queue_lock);
+  return ok;
+}
+
+static int queue_pop(void) {
+  int fd = -1;
+  scePthreadMutexLock(&g_queue_lock);
+  if (g_queue_len > 0) {
+    fd = g_queue[g_queue_head];
+    g_queue_head = (g_queue_head + 1) % CONN_QUEUE;
+    g_queue_len--;
+  }
+  scePthreadMutexUnlock(&g_queue_lock);
+  return fd;
+}
+
+// Acorda a thread de escuta com uma conexão a nós mesmos (no encerramento: ela vê g_running = 0).
+static void poke_acceptor(void) {
+  int fd = sceNetSocket("pkg2ps4_poke", AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) return;
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_len = sizeof(addr);
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(g_port);
+  addr.sin_addr.s_addr = 0x0100007f;  // 127.0.0.1 em ordem de rede
+  int rc = sceNetConnect(fd, (struct sockaddr *)&addr, sizeof(addr));
+  LOG("server: conexão para acordar a escuta=0x%x", rc);
+  sceNetSocketClose(fd);
+}
+
+static void *acceptor(void *arg) {
+  int failures = 0;
+  while (g_running) {
+    if (g_listen_fd < 0) {
+      sceKernelUsleep(500 * 1000);
+      if (!g_running) break;
+      g_listen_fd = open_listener(g_port);
+      if (g_listen_fd >= 0) LOG("server: socket de escuta refeito fd=%d", g_listen_fd);
+      continue;
+    }
+    struct sockaddr_in client;
+    unsigned int client_len = sizeof(client);
+    int cfd = sceNetAccept(g_listen_fd, (struct sockaddr *)&client, &client_len);
+    if (!g_running) {
+      if (cfd >= 0) sceNetSocketClose(cfd);
+      break;
+    }
+    if (cfd < 0) {
+      failures++;
+      LOG("server: accept=0x%x (falha %d)", cfd, failures);
+      sceKernelUsleep(200 * 1000);
+      if (failures >= 3) {
+        // Ninguém mais usa o socket: fechar libera a porta na hora (TIME_WAIT: SO_REUSEADDR).
+        sceNetSocketClose(g_listen_fd);
+        g_listen_fd = open_listener(g_port);
+        LOG("server: socket de escuta refeito fd=%d", g_listen_fd);
+        failures = 0;
+      }
+      continue;
+    }
+    failures = 0;
+    if (!queue_push(cfd)) {
+      LOG("server: fila de conexões cheia, conexão recusada");
+      sceNetSocketClose(cfd);
+    }
+  }
   if (g_listen_fd >= 0) {
-    sceNetSocketAbort(g_listen_fd, 0);
     sceNetSocketClose(g_listen_fd);
     g_listen_fd = -1;
   }
-  g_listen_gen++;
-  scePthreadMutexUnlock(&g_listen_lock);
-}
-
-// Chamado quando accept falha: refaz o socket de escuta (uma thread só refaz por geração).
-static void rebuild_listener(int seen_gen) {
-  scePthreadMutexLock(&g_listen_lock);
-  if (g_running && seen_gen == g_listen_gen) {
-    if (g_listen_fd >= 0) sceNetSocketClose(g_listen_fd);
-    g_listen_fd = open_listener(g_port);
-    g_listen_gen++;
-    LOG("server: socket de escuta refeito fd=%d", g_listen_fd);
-  }
-  scePthreadMutexUnlock(&g_listen_lock);
+  LOG("server: escuta encerrada");
+  return NULL;
 }
 
 static void *worker(void *arg) {
   // Buffers grandes no heap: a pilha das threads do sistema é pequena.
   request_t *r = malloc(sizeof(request_t));
   if (!r) return NULL;
-  int failures = 0;
   while (g_running) {
-    scePthreadMutexLock(&g_listen_lock);
-    int fd = g_listen_fd;
-    int gen = g_listen_gen;
-    scePthreadMutexUnlock(&g_listen_lock);
-    if (fd < 0) {
-      sceKernelUsleep(500 * 1000);
-      rebuild_listener(gen);
-      continue;
-    }
-    struct sockaddr_in client;
-    unsigned int client_len = sizeof(client);
-    int cfd = sceNetAccept(fd, (struct sockaddr *)&client, &client_len);
+    int cfd = queue_pop();
     if (cfd < 0) {
-      if (!g_running) break;
-      failures++;
-      LOG("server: accept=0x%x (falha %d)", cfd, failures);
-      sceKernelUsleep(200 * 1000);
-      if (failures >= 3) {
-        rebuild_listener(gen);
-        failures = 0;
-      }
+      sceKernelUsleep(10 * 1000);
       continue;
     }
-    failures = 0;
     r->content_length = 0;
     r->body_len = 0;
     r->fd = cfd;
     handle(r);
     sceNetSocketClose(cfd);
   }
+  // Conexões que ficaram na fila no encerramento.
+  for (int fd; (fd = queue_pop()) >= 0;) sceNetSocketClose(fd);
   free(r);
   return NULL;
 }
 
 int server_start(void) {
-  scePthreadMutexInit(&g_listen_lock, NULL, "pkg2ps4_listen");
+  scePthreadMutexInit(&g_queue_lock, NULL, "pkg2ps4_queue");
   // Uma instância antiga travada pode estar segurando a porta: tenta as seguintes.
   for (int i = 0; i < PKG2PS4_PORT_COUNT && g_listen_fd < 0; i++) {
     g_port = PKG2PS4_PORT + i;
     g_listen_fd = open_listener(g_port);
   }
   if (g_listen_fd < 0) return -1;
+  int rc = scePthreadCreate(&g_acceptor, NULL, acceptor, NULL, "pkg2ps4_accept");
+  LOG("server: thread de escuta rc=0x%x", rc);
+  if (rc != 0) {
+    sceNetSocketClose(g_listen_fd);
+    g_listen_fd = -1;
+    return -1;
+  }
   for (int i = 0; i < PKG2PS4_WORKERS; i++) {
     char name[32];
     snprintf(name, sizeof(name), "pkg2ps4_worker%d", i);
-    int rc = scePthreadCreate(&g_workers[i], NULL, worker, NULL, name);
+    rc = scePthreadCreate(&g_workers[i], NULL, worker, NULL, name);
     LOG("server: thread %d rc=0x%x", i, rc);
   }
   return g_port;

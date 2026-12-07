@@ -7,7 +7,6 @@ Atualizado: 2026-12-07 (-03:00)
 - [Interface em pt-BR e inglês](specs/20261207-1136-idiomas-pt-en/spec.md) — em andamento
 - [Revisão de design da interface](specs/20261207-1136-revisao-design/spec.md) — em andamento
 - [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
-- [Payload preso sem porta (EADDRINUSE)](specs/20261207-1309-payload-porta-presa/spec.md) — em andamento
 
 Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
@@ -17,8 +16,8 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050–T053, T055, T058, T059.
-- Payload 0.2.1 no console (12850): 4 threads, rotas exatas (`/health`, `/api/install`,
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T036, T050–T053, T055, T058, T059.
+- Payload 0.2.2 no console (12850): 1 thread de escuta + 4 de trabalho, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
 - PC: `ps4::payload`, `ps4::errors`, `ps4::console`, `ps4::ftp`, `ps4::installed`, `server::files`,
@@ -50,9 +49,11 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   Os textos estão espalhados em `app.js`/`index.html`; o servidor também manda textos em português
   (erros, `kind` como "DLC (licença)", que a página usa para reconhecer DLC só licença: trocar por um
   campo próprio se o T056 traduzir o `kind`). Depois T057 (skill design-critique).
-- **T036 novo (bug do payload)**: a 1ª tentativa da base do Spider-Man falhou porque o payload perdeu a
-  porta 12850 e não conseguiu reabri-la (EADDRINUSE, sem `SO_REUSEADDR`); o PC mandou um 2º payload
-  (12851). Hoje há **duas instâncias** no console até reiniciar o PS4. Detalhes em tasks.md T036.
+- **T036 feito** (spec, Decisões 2026-12-07 T036): payload 0.2.2 com uma thread só no `accept` (o
+  `sceNetSocketAbort` não acorda quem está preso nele), `SO_REUSEADDR`, shutdown limpo; o servidor anota
+  falhas em `failures.log` na pasta de dados. Não reproduzido: o `accept` falhar e o socket ser refeito
+  (queda do Wi-Fi); quando acontecer, conferir no log do payload "socket de escuta refeito" sem
+  EADDRINUSE. O `serve` (debug) aberto desde as 13:33 embute a 0.2.1: reabrir com o build novo.
 - T035 novo: DLC só licença (AL) recusada com 0x80990004 (Shadow of the Colossus LifeSword); testar
   cópia por FTP + instalação local. Precisa do console.
 - T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente
