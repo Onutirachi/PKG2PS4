@@ -1,6 +1,6 @@
 # PKG2PS4 v1 — enviar e instalar PKGs no PS4 pela rede
 
-Status: em revisão · Criada: 2026-12-06 17:32 (-03:00)
+Status: concluída · Criada: 2026-12-06 17:32 (-03:00)
 Pesquisa de apoio: [research.md](research.md)
 
 ## Objetivo
@@ -296,6 +296,7 @@ Mudanças que não estavam no plano inicial, cada uma com spec própria:
 - [Payload preso sem porta (EADDRINUSE)](../20261207-1309-payload-porta-presa/spec.md) — concluída
 - [PKG dividido como um arquivo só](../20261207-1715-pkg-dividido-arquivo-unico/spec.md) — concluída
 - [Ajustes de interface: Title ID, armazenamento e espaço](../20261207-1925-ajustes-interface/spec.md) — concluída
+- [Release da v1](../20261207-2002-release-v1/spec.md) — em andamento
 
 ## Console de teste
 - PS4 no firmware **11.00**, GoldHEN **2.4b18.x** (usuário acha que b18.14, reinjetado em 2026-12-07), via modchip Lucyfox (PPPwn), injeção ~15 min; **PS4 Slim**.
