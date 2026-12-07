@@ -292,3 +292,12 @@ Obs.: curl no FTP do GoldHEN precisa de `--disable-epsv` e de offset abaixo do S
   repouso, instalação longa e FTP. O "aceita e não roda" apareceu depois de reenvios sobre instâncias
   existentes e após repouso com o payload morto. Regra: **nunca reenviar se algum payload responde; reenviar
   no máximo uma vez quando nenhum responde** (hoje o worker tenta a cada 30 s durante a transferência).
+
+## 13. T025 — sondar o console sem tocar no BinLoader (2026-12-07)
+- Para saber se o console está na rede quando nenhum payload responde, conectamos na 12850. Com o payload
+  0.2.1 na 12850, as portas livres 12852 e 12853 do PS4 (Wi-Fi, .200) responderam **conexão recusada**
+  (RST), em ~2,05 s no Windows (ele repete o SYN depois do RST); no Linux a recusa é imediata. Console
+  fora da rede dá tempo esgotado ou "host inalcançável".
+- Não sondamos a 9090: não se sabe o que o BinLoader faz com uma conexão que fecha sem bytes, e qualquer
+  conexão a ele pode ser tratada como envio de payload.
+- `pkg2ps4 payload send` (sem `--force`) com o 0.2.1 rodando: usou o existente e não enviou nada.

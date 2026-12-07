@@ -110,12 +110,12 @@ enum FtpAction {
 
 #[derive(Subcommand)]
 enum PayloadAction {
-    /// Envia o payload ao BinLoader do GoldHEN e espera ele responder.
+    /// Envia o payload ao BinLoader do GoldHEN (só se nenhum payload nosso responder) e espera ele subir.
     Send {
         /// IP do PS4.
         #[arg(long)]
         ip: IpAddr,
-        /// Envia mesmo se já houver um payload respondendo.
+        /// Encerra os payloads que estão rodando e envia a versão embutida mesmo assim.
         #[arg(long)]
         force: bool,
         /// Envia este arquivo em vez do payload embutido (testes).

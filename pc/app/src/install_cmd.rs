@@ -11,9 +11,10 @@ use pkg2ps4_ps4::payload::{InstallRequest, PayloadClient, TaskOp, TaskProgress};
 use pkg2ps4_server::files::{FileRegistry, ServedFile};
 use pkg2ps4_server::worker::install_params;
 
-/// Garante que o nosso payload (na versão embutida) está rodando no console, mostrando as etapas.
+/// Garante que há um payload nosso rodando no console (envia só se nenhum responde), mostrando as etapas.
 pub async fn ensure_payload(ip: IpAddr, force: bool) -> anyhow::Result<PayloadClient> {
-    let client = console::ensure_payload(ip, force, &|msg| println!("{msg}")).await?;
+    let mut policy = console::ResendPolicy::default();
+    let client = console::ensure_payload(ip, force, &mut policy, &|msg| println!("{msg}")).await?;
     println!("payload em {}", client.base());
     Ok(client)
 }

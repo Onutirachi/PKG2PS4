@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use pkg2ps4_pkg::{PkgFile, PkgKind, header};
+use pkg2ps4_ps4::console::ResendPolicy;
 use pkg2ps4_ps4::errors::describe_console_error;
 use pkg2ps4_ps4::payload::{InstallRequest, PayloadClient, TaskOp, TaskProgress};
 
@@ -77,6 +78,8 @@ pub trait Console: Send + Sync + 'static {
 pub struct Ps4Console {
     ip: IpAddr,
     client: tokio::sync::Mutex<Option<PayloadClient>>,
+    /// Quando o payload pode ser enviado (T025): guarda o que já se viu deste console.
+    policy: tokio::sync::Mutex<ResendPolicy>,
 }
 
 impl Ps4Console {
@@ -84,6 +87,7 @@ impl Ps4Console {
         Self {
             ip,
             client: tokio::sync::Mutex::new(None),
+            policy: tokio::sync::Mutex::new(ResendPolicy::default()),
         }
     }
 
@@ -101,6 +105,7 @@ impl Ps4Console {
             .or(found.first())
             .map(|(c, _)| c.clone())
             .ok_or_else(|| ConsoleError::offline("o payload não está respondendo no console"))?;
+        self.policy.lock().await.answered();
         *cached = Some(client.clone());
         Ok(client)
     }
@@ -120,7 +125,8 @@ impl Console for Ps4Console {
         &self,
         report: &(dyn Fn(String) + Send + Sync),
     ) -> Result<(), ConsoleError> {
-        let client = pkg2ps4_ps4::console::ensure_payload(self.ip, false, report)
+        let mut policy = self.policy.lock().await;
+        let client = pkg2ps4_ps4::console::ensure_payload(self.ip, false, &mut policy, report)
             .await
             .map_err(|e| ConsoleError::offline(e.to_string()))?;
         *self.client.lock().await = Some(client);
@@ -184,7 +190,7 @@ impl Default for WorkerConfig {
             file_port: 12860,
             tick: Duration::from_secs(1),
             finish_grace: Duration::from_secs(15),
-            retry_after: Duration::from_secs(30),
+            retry_after: Duration::from_secs(10),
         }
     }
 }
@@ -428,7 +434,8 @@ impl<C: Console> Worker<C> {
         }
     }
 
-    /// Console sumiu (reiniciou, modo de descanso…): tenta pôr o payload de novo, sem insistir.
+    /// Payload sem resposta: confere o console de novo. Quem decide se reenvia é a [`ResendPolicy`]
+    /// (nunca com um payload respondendo, uma vez só quando nenhum responde).
     async fn try_reconnect(&mut self) {
         if self.backoff_until.is_some_and(|t| Instant::now() < t) {
             return;

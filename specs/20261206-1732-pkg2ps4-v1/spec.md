@@ -147,12 +147,13 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   para trás recebe outro `snapshot`).
 - 2026-12-06: console fora do ar ao começar um item: volta para a fila e tenta de novo em 30 s. Durante uma
   transferência: tenta recolocar o payload no máximo a cada 30 s e mantém o item como está.
+  **Substituída em 2026-12-07 pela política de reenvio (T025), na mini-spec payload-reenvio.**
 - 2026-12-07: ligação recomendada para o console de teste: Wi-Fi 5 GHz (24–30 MB/s); o cabo dele fica em
   100 Mbit/s por limitação física (research §11).
 
 ## Mini-specs desta versão
 Mudanças que não estavam no plano inicial, cada uma com spec própria:
-- [Política de reenvio do payload](../20261207-0931-payload-reenvio/spec.md) — em andamento
+- [Política de reenvio do payload](../20261207-0931-payload-reenvio/spec.md) — concluída
 - [Fila e interface agrupadas por Title ID](../20261207-0931-fila-por-title-id/spec.md) — em andamento
 
 ## Console de teste
