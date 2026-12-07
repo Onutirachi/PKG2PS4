@@ -5,7 +5,7 @@ members = ["app", "crates/pkg", "crates/ps4", "crates/server"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.92"
 license = "MIT"
 
 [workspace.dependencies]
@@ -29,10 +29,13 @@ tokio-util = { version = "0.7.20", features = ["io"] }
 uuid = { version = "1.29.3", features = ["v4"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tracing = "0.1.44"
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

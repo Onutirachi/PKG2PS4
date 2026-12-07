@@ -32,6 +32,7 @@
         <button data-filter="installed">Instalados</button>
       </div>
       <span class="status" id="lib-status"></span>
+      <button class="btn" id="lib-pick" data-pick="files" hidden>Adicionar arquivos…</button>
       <button class="btn" id="lib-scan">Atualizar</button>
     </div>
     <div class="selbar" id="lib-selbar" hidden>
@@ -83,6 +84,7 @@
       <form class="addpath" id="cfg-folder-form">
         <input type="text" id="cfg-folder" placeholder="Caminho da pasta, ex.: E:\Jogos\PS4" autocomplete="off">
         <button class="btn primary">Adicionar pasta</button>
+        <button type="button" class="btn" id="cfg-folder-pick" data-pick="folder" hidden>Escolher pasta…</button>
       </form>
     </div>
     <div class="panel">
@@ -92,6 +94,7 @@
       <form class="addpath" id="cfg-file-form">
         <input type="text" id="cfg-file" placeholder="Caminho do arquivo .pkg" autocomplete="off">
         <button class="btn primary">Adicionar arquivo</button>
+        <button type="button" class="btn" id="cfg-file-pick" data-pick="files" hidden>Escolher arquivos…</button>
       </form>
     </div>
   </section>

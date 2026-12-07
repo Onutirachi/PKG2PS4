@@ -7,6 +7,7 @@ const S = {
   library: { folders: [], files: [], items: [], scanned_at: null, scanning: false, progress: null },
   badges: {},
   settings: { ps4_ip: null, remote_access: false, lan_url: null },
+  dialog: false, // a página está no próprio PC e o PC sabe abrir o diálogo de arquivos
 };
 // Estado só da página.
 const UI = {
@@ -235,11 +236,17 @@ function renderLibrary() {
   if (!S.installed.scanned_at) status += (status ? ' · ' : '') + 'sem leitura do console ainda (selos aparecem depois)';
   $('lib-status').textContent = status;
   $('lib-scan').disabled = lib.scanning;
+  showPickButtons();
 
   const list = $('lib-list');
   if (!lib.folders.length && !lib.files.length) {
-    list.innerHTML = `<div class="empty"><b>Nenhuma pasta cadastrada</b>
-      Cadastre as pastas com seus PKGs em <a href="#config">Configurações</a>.</div>`;
+    list.innerHTML = S.dialog
+      ? `<div class="empty"><b>Nenhuma pasta cadastrada</b>
+        Escolha a pasta com seus PKGs (as subpastas entram junto) ou arquivos soltos.
+        <span class="emptyacts"><button class="btn primary" data-pick="folder">Escolher pasta…</button>
+        <button class="btn" data-pick="files">Adicionar arquivos…</button></span></div>`
+      : `<div class="empty"><b>Nenhuma pasta cadastrada</b>
+        Cadastre as pastas com seus PKGs em <a href="#config">Configurações</a>.</div>`;
     renderSelbar(byId);
     return;
   }
@@ -438,7 +445,42 @@ function renderInstalled() {
 
 const CHECK_ICON = { ok: '✓', warn: '!', fail: '✕', skip: '–' };
 
+// Botões do diálogo do sistema: só aparecem para quem está no próprio PC.
+function showPickButtons() {
+  for (const b of document.querySelectorAll('[data-pick]')) {
+    b.hidden = !S.dialog;
+    b.disabled = UI.picking;
+  }
+}
+
+// Abre o diálogo no PC e acrescenta o escolhido (arquivos avulsos ou uma pasta).
+async function pick(kind) {
+  if (UI.picking) return;
+  UI.picking = true;
+  showPickButtons();
+  toast(kind === 'folder' ? 'Escolha a pasta na janela que abriu no PC.' : 'Escolha os arquivos na janela que abriu no PC.');
+  try {
+    const r = await api('POST', '/api/library/pick', { kind });
+    if (r.cancelled) return;
+    for (const x of r.errors) toast(`${baseName(x.path)}: ${x.error}`, true);
+    const n = r.added.length;
+    if (kind === 'folder') {
+      if (n) toast('Pasta adicionada; lendo os PKGs.');
+      else if (r.ignored.length) toast('Essa pasta já está na biblioteca.');
+    } else {
+      if (n) toast(`${plural(n, 'arquivo adicionado', 'arquivos adicionados')}; lendo os PKGs.`);
+      if (r.ignored.length) toast(r.ignored.length === 1 ? 'Um arquivo já estava na biblioteca.' : `${r.ignored.length} arquivos já estavam na biblioteca.`);
+    }
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    UI.picking = false;
+    showPickButtons();
+  }
+}
+
 function renderConfig() {
+  showPickButtons();
   const st = S.settings;
   if (!UI.ipDirty && document.activeElement !== $('cfg-ip')) $('cfg-ip').value = st.ps4_ip || '';
   $('cfg-test').disabled = UI.testing;
@@ -594,6 +636,7 @@ function onEvent(ev) {
       S.library = ev.library;
       S.badges = ev.badges;
       S.settings = ev.settings;
+      S.dialog = !!ev.dialog;
       break;
     case 'settings':
       S.settings = ev.settings;
@@ -718,6 +761,10 @@ function bind() {
   $('ps4-scan').addEventListener('click', () => api('POST', '/api/installed/scan').catch((e) => toast(e.message, true)));
   $('queue-clear').addEventListener('click', () => api('POST', '/api/jobs/clear').catch((e) => toast(e.message, true)));
 
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pick]');
+    if (b) pick(b.dataset.pick);
+  });
   $('cfg-folder-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const path = $('cfg-folder').value.trim();

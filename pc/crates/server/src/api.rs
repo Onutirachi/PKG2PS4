@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::compare::{self, Badges};
+use crate::dialog::{Dialog, DialogError, PickKind, Picker};
 use crate::installed::{Installed, InstalledState};
 use crate::jobs::{Job, NewJob, Queue, QueueError, UserRequest};
 use crate::library::{
@@ -40,6 +41,13 @@ struct AppState {
     installed: Arc<Installed>,
     library: Arc<Library>,
     settings: Arc<Settings>,
+    dialog: Arc<Dialog>,
+}
+
+impl FromRef<AppState> for Arc<Dialog> {
+    fn from_ref(s: &AppState) -> Self {
+        s.dialog.clone()
+    }
 }
 
 impl FromRef<AppState> for Arc<Settings> {
@@ -74,6 +82,17 @@ pub fn router(
     library: Arc<Library>,
     settings: Arc<Settings>,
 ) -> Router {
+    router_with_picker(queue, installed, library, settings, crate::dialog::native())
+}
+
+/// Como [`router`], com outro jeito de abrir o diálogo de arquivos (testes).
+pub fn router_with_picker(
+    queue: Arc<Queue>,
+    installed: Arc<Installed>,
+    library: Arc<Library>,
+    settings: Arc<Settings>,
+    picker: Arc<dyn Picker>,
+) -> Router {
     Router::new()
         .route("/api/jobs", get(list).post(add))
         .route("/api/jobs/clear", post(clear))
@@ -88,6 +107,7 @@ pub fn router(
         .route("/api/library/folders/remove", post(library_remove_folder))
         .route("/api/library/files", post(library_add_files))
         .route("/api/library/files/remove", post(library_remove_files))
+        .route("/api/library/pick", post(library_pick))
         .route("/api/library/icons/{name}", get(library_icon))
         .route("/api/library/badges", get(library_badges))
         .route(
@@ -106,6 +126,7 @@ pub fn router(
             installed,
             library,
             settings,
+            dialog: Arc::new(Dialog::new(picker)),
         })
 }
 
@@ -296,6 +317,64 @@ async fn library_remove_files(
     Json(serde_json::json!({ "removed": l.remove_files(&req.paths) }))
 }
 
+#[derive(Deserialize)]
+struct PickRequest {
+    kind: PickRequestKind,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum PickRequestKind {
+    Files,
+    Folder,
+}
+
+impl From<DialogError> for ApiError {
+    fn from(e: DialogError) -> Self {
+        let code = match e {
+            DialogError::Remote => StatusCode::FORBIDDEN,
+            DialogError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            DialogError::Busy => StatusCode::CONFLICT,
+        };
+        ApiError(code, e.to_string())
+    }
+}
+
+/// Abre o diálogo do sistema no PC (só para quem usa a interface no próprio PC) e acrescenta o que
+/// foi escolhido: arquivos avulsos ou uma pasta. Resposta como a de `/api/library/files`, mais
+/// `cancelled`.
+async fn library_pick(
+    State(l): State<Arc<Library>>,
+    State(d): State<Arc<Dialog>>,
+    peer: Option<Extension<Peer>>,
+    Json(req): Json<PickRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let kind = match req.kind {
+        PickRequestKind::Files => PickKind::Files,
+        PickRequestKind::Folder => PickKind::Folder,
+    };
+    let remote = peer.is_some_and(|p| p.remote);
+    let paths = d.pick(kind, remote).await?;
+    if paths.is_empty() {
+        return Ok(Json(serde_json::json!({ "cancelled": true })));
+    }
+    let mut out = match kind {
+        PickKind::Files => serde_json::to_value(l.add_files(&paths)).unwrap_or_default(),
+        PickKind::Folder => {
+            let path = &paths[0];
+            match l.add_folder(path) {
+                Ok(_) => serde_json::json!({ "added": [path], "ignored": [], "errors": [] }),
+                Err(LibraryError::AlreadyAdded) => {
+                    serde_json::json!({ "added": [], "ignored": [path], "errors": [] })
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    };
+    out["cancelled"] = false.into();
+    Ok(Json(out))
+}
+
 /// Selo de cada item da biblioteca (por id), comparando com o instalado e a fila.
 async fn library_badges(
     State(q): State<Arc<Queue>>,
@@ -377,6 +456,7 @@ fn snapshot_event(
     library: &LibraryState,
     badges: &Badges,
     settings: &Settings,
+    dialog: bool,
 ) -> SseEvent {
     json_event(&serde_json::json!({
         "type": "snapshot",
@@ -386,6 +466,7 @@ fn snapshot_event(
         "library": library,
         "badges": badges,
         "settings": settings.view(),
+        "dialog": dialog,
     }))
 }
 
@@ -423,6 +504,8 @@ struct EventStream {
     settings_rx: tokio::sync::watch::Receiver<SettingsState>,
     /// A página está em outro aparelho: a conexão termina se o acesso pela rede for desligado.
     remote: bool,
+    /// A página pode abrir o diálogo de arquivos (está no próprio PC e há ambiente gráfico).
+    dialog: bool,
 }
 
 impl EventStream {
@@ -438,6 +521,7 @@ impl EventStream {
             &library,
             &self.badges_sent,
             &self.settings,
+            self.dialog,
         )
     }
 
@@ -517,6 +601,7 @@ async fn events(
     State(i): State<Arc<Installed>>,
     State(l): State<Arc<Library>>,
     State(s): State<Arc<Settings>>,
+    State(d): State<Arc<Dialog>>,
     peer: Option<Extension<Peer>>,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     l.request_if_stale(PAGE_STALE_AFTER);
@@ -533,6 +618,7 @@ async fn events(
         settings_rx: s.subscribe(),
         settings: s,
         remote: peer.is_some_and(|p| p.remote),
+        dialog: !peer.is_some_and(|p| p.remote) && d.available(),
     };
     st.first = Some(st.snapshot(&jobs));
     let stream = futures_util::stream::unfold(st, |mut st| async move {
@@ -1261,5 +1347,177 @@ mod tests {
         assert_eq!(ev[0]["type"], "settings");
         let r = http.get(format!("{remote}/")).send().await.unwrap();
         assert_eq!(r.status(), 403);
+    }
+
+    /// Diálogo falso: devolve as respostas da fila; `hold` segura o diálogo aberto até soltar.
+    struct FakePicker {
+        available: bool,
+        answers: parking_lot::Mutex<std::collections::VecDeque<Vec<PathBuf>>>,
+        kinds: parking_lot::Mutex<Vec<PickKind>>,
+        hold: parking_lot::Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    }
+
+    impl Picker for FakePicker {
+        fn available(&self) -> bool {
+            self.available
+        }
+        fn pick(&self, kind: PickKind) -> Vec<PathBuf> {
+            self.kinds.lock().push(kind);
+            if let Some(rx) = self.hold.lock().take() {
+                let _ = rx.recv();
+            }
+            self.answers.lock().pop_front().unwrap_or_default()
+        }
+    }
+
+    async fn serve_picker(
+        library: Arc<Library>,
+        settings: Arc<Settings>,
+        picker: Arc<FakePicker>,
+    ) -> u16 {
+        let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = router_with_picker(
+            Arc::new(Queue::in_memory()),
+            Arc::new(Installed::in_memory()),
+            library,
+            settings,
+            picker,
+        )
+        .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        port
+    }
+
+    #[tokio::test]
+    async fn pick_dialog_local_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.pkg");
+        let b = dir.path().join("b.pkg");
+        let cid = "UP0001-CUSA00001_00-GAME000000000001";
+        let sfo = SfoBuilder::new().text("CONTENT_ID", cid).build();
+        for p in [&a, &b] {
+            std::fs::write(p, PkgBuilder::new(cid).sfo(sfo.clone()).body(64).build()).unwrap();
+        }
+        let (release, hold) = std::sync::mpsc::channel();
+        let picker = Arc::new(FakePicker {
+            available: true,
+            answers: parking_lot::Mutex::new(
+                [
+                    vec![a.clone(), b.clone()],
+                    vec![],
+                    vec![a.clone(), dir.path().join("x.txt")],
+                    vec![dir.path().to_path_buf()],
+                    vec![dir.path().to_path_buf()],
+                ]
+                .into(),
+            ),
+            kinds: parking_lot::Mutex::new(Vec::new()),
+            hold: parking_lot::Mutex::new(None),
+        });
+        let library = Arc::new(Library::in_memory(&dir.path().join("icons")));
+        let settings = Arc::new(Settings::in_memory());
+        let port = serve_picker(library.clone(), settings.clone(), picker.clone()).await;
+        let base = format!("http://127.0.0.1:{port}");
+        let http = reqwest::Client::new();
+        let pick = |kind: &'static str| {
+            http.post(format!("{base}/api/library/pick"))
+                .json(&serde_json::json!({ "kind": kind }))
+                .send()
+        };
+
+        let mut sse = http.get(format!("{base}/api/events")).send().await.unwrap();
+        assert_eq!(read_events(&mut sse, 1).await[0]["dialog"], true);
+
+        // Dois arquivos.
+        let r: Value = pick("files").await.unwrap().json().await.unwrap();
+        assert_eq!(r["cancelled"], false);
+        assert_eq!(r["added"].as_array().unwrap().len(), 2);
+        // Cancelado.
+        let r: Value = pick("files").await.unwrap().json().await.unwrap();
+        assert_eq!(r["cancelled"], true);
+        // Repetido e um que não é PKG.
+        let r: Value = pick("files").await.unwrap().json().await.unwrap();
+        assert_eq!(r["ignored"].as_array().unwrap().len(), 1);
+        assert_eq!(r["errors"].as_array().unwrap().len(), 1);
+        assert_eq!(library.state().files.len(), 2);
+        // Pasta, depois a mesma de novo.
+        let r: Value = pick("folder").await.unwrap().json().await.unwrap();
+        assert_eq!(r["added"].as_array().unwrap().len(), 1);
+        let r: Value = pick("folder").await.unwrap().json().await.unwrap();
+        assert_eq!(r["ignored"].as_array().unwrap().len(), 1);
+        assert_eq!(library.state().folders.len(), 1);
+        assert_eq!(
+            *picker.kinds.lock(),
+            [
+                PickKind::Files,
+                PickKind::Files,
+                PickKind::Files,
+                PickKind::Folder,
+                PickKind::Folder
+            ]
+        );
+
+        // Um por vez: com um aberto, o segundo pedido volta 409.
+        *picker.hold.lock() = Some(hold);
+        let first = tokio::spawn(pick("files"));
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while picker.kinds.lock().len() < 6 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(pick("files").await.unwrap().status(), 409);
+        release.send(()).unwrap();
+        assert_eq!(first.await.unwrap().unwrap().status(), 200);
+        assert_eq!(pick("files").await.unwrap().status(), 200, "a vez foi solta");
+
+        // De outro aparelho: nunca abre, e a página nem mostra o botão.
+        let Some(ip) = lan_ip() else {
+            eprintln!("sem rede local; parte remota do teste pulada");
+            return;
+        };
+        settings.update(|s| s.remote_access = true);
+        let remote = format!("http://{ip}:{port}");
+        let mut sse = http.get(format!("{remote}/api/events")).send().await.unwrap();
+        assert_eq!(read_events(&mut sse, 1).await[0]["dialog"], false);
+        let r = http
+            .post(format!("{remote}/api/library/pick"))
+            .json(&serde_json::json!({ "kind": "files" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 403);
+        assert_eq!(picker.kinds.lock().len(), 7, "não abriu de novo");
+    }
+
+    #[tokio::test]
+    async fn pick_dialog_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let picker = Arc::new(FakePicker {
+            available: false,
+            answers: parking_lot::Mutex::default(),
+            kinds: parking_lot::Mutex::new(Vec::new()),
+            hold: parking_lot::Mutex::new(None),
+        });
+        let port = serve_picker(
+            Arc::new(Library::in_memory(&dir.path().join("icons"))),
+            Arc::new(Settings::in_memory()),
+            picker.clone(),
+        )
+        .await;
+        let base = format!("http://127.0.0.1:{port}");
+        let http = reqwest::Client::new();
+        let mut sse = http.get(format!("{base}/api/events")).send().await.unwrap();
+        assert_eq!(read_events(&mut sse, 1).await[0]["dialog"], false);
+        let r = http
+            .post(format!("{base}/api/library/pick"))
+            .json(&serde_json::json!({ "kind": "folder" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 503);
+        assert!(picker.kinds.lock().is_empty());
     }
 }

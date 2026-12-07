@@ -94,7 +94,7 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 - IP do PS4 salvo nas configurações; botão "testar conexão" (console, payload, FTP; o BinLoader não é
   sondado, ver Decisões T052).
 - Executável abre o navegador na interface ao iniciar; porta configurável por argumento/config.
-- Interface em pt-BR.
+- Interface em pt-BR e inglês (decisão 2026-12-07); identificadores de código em inglês.
 - Roda em **Windows e Linux** (x86_64). Dados em pasta padrão do sistema (`%APPDATA%\pkg2ps4`,
   `~/.local/share/pkg2ps4`). Nada específico de um SO fora de camadas com alternativa (diálogo nativo
   via `rfd`; se indisponível, a biblioteca por pastas cobre).
@@ -243,6 +243,14 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   incompleto". "PKG dividido incompleto" só para `_0` com partes faltando.
 - 2026-12-07: ligação recomendada para o console de teste: Wi-Fi 5 GHz (24–30 MB/s); o cabo dele fica em
   100 Mbit/s por limitação física (research §11).
+- 2026-12-07 (T053): o diálogo nativo é do `rfd`, aberto pela rota `POST /api/library/pick`
+  (`{kind: files|folder}`) só para quem usa a página no próprio PC (`Peer`); de outro aparelho, 403. Um
+  diálogo por vez (409). Linux sem `DISPLAY`/`WAYLAND_DISPLAY`: 503 e os botões não aparecem (o snapshot
+  traz `dialog`). `rust-version` subiu para 1.92 (exigência do `rfd`). No teste real o diálogo abriu
+  **atrás** do navegador (o Windows não deixa um processo em segundo plano tomar a frente): a correção é
+  dar ao diálogo a janela em primeiro plano como dona (`GetForegroundWindow`; validado: abre na frente).
+  Para isso o lint `unsafe_code` passou de `forbid` para `deny`, com `allow` só nas duas funções de
+  `dialog::foreground`.
 
 ## Mini-specs desta versão
 Mudanças que não estavam no plano inicial, cada uma com spec própria:

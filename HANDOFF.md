@@ -13,12 +13,12 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050–T052.
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050–T053.
 - Payload 0.2.1 no console (12850): 4 threads, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
 - PC: `ps4::payload`, `ps4::errors`, `ps4::console`, `ps4::ftp`, `ps4::installed`, `server::files`,
-  `server::jobs`, `server::worker`, `server::installed`, `server::library`, `server::compare`, `server::settings`, `server::api`, `server::ui` (página em `pc/crates/server/ui/`). CLI: `inspect`,
+  `server::jobs`, `server::worker`, `server::installed`, `server::library`, `server::compare`, `server::settings`, `server::dialog`, `server::api`, `server::ui` (página em `pc/crates/server/ui/`). CLI: `inspect`,
   `install`, `serve`, `library`, `installed`, `ftp`, `payload`.
 - **`pkg2ps4 serve` validado no console** (research §12): Crash completo (jogo 22,7 GB + patch + 2 DLCs) pela
   API em ~14 min, % do PC = % do console, payload vivo do início ao fim.
@@ -30,15 +30,18 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   "console na rede" pela 12850 (RST), nunca pela 9090 (research §13).
 
 ## Próximo passo
-- T052 feito: Configurações com IP do PS4 salvo (`settings.json`; `serve --ip` opcional, se vier fica
-  salvo), "Testar conexão" (console, payload, FTP; **não toca no BinLoader**, o envio já é automático) e
-  acesso pela rede **sem PIN** (decisão sua): a 12870 escuta em todas as interfaces e o filtro
-  `settings::guard` só deixa outros aparelhos entrarem com o acesso ligado. Spec, Decisões 2026-12-07
-  (T052). Testado contra o console, da máquina Linux e no Edge headless.
-- **Próximo: T053** (diálogo nativo "adicionar arquivos", só para quem acessa do próprio PC: usar
-  `Peer` do `settings::guard`). Depois T054 (descoberta automática do PS4 pela UDP 987, research §17;
-  já confirmado que o console responde), T031/T034 e o T060.
-- O usuário vai testar a interface atual e depois quer mudar o visual ao estilo dele.
+- **Próximo: T055** (redesenho pedido pelo usuário depois de usar a interface; tudo em spec, Decisões
+  2026-12-07): menu lateral, sem aba Fila (progresso e ações na Biblioteca + filtro Instalando), Instalar
+  tudo / Instalar por item com bloqueios, título primeiro e selos de tipo à direita, etiqueta de versão
+  instalada + Title ID, estilo do design system **CapturaX** do usuário (artefato
+  `bad8ba1e-7228-4380-8ccf-fca3bbd63172`, `project/tokens.json` e `README.md`) com azul PlayStation e só
+  escuro; fila sem duplicados. Depois T056 (pt-BR + inglês) e T057 (skill design-critique).
+- T035 novo: DLC só licença (AL) recusada com 0x80990004 (Shadow of the Colossus LifeSword); testar
+  cópia por FTP + instalação local. Precisa do console.
+- T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente
+  do navegador (janela em primeiro plano como dona; `unsafe_code` agora `deny` com `allow` local).
+- Depois: T054 (descoberta UDP 987), T031/T034 e o T060.
+- Python no Windows: gravar com `newline=''` (senão vira CRLF).
 - Linux: mandar o tar por um `ssh … "cat > /tmp/pc.tgz"` separado e só depois rodar o script com
   `bash -s` (os dois no mesmo stdin = código não chega). Em `~/pkg2ps4-build/src/` fica o **conteúdo** de
   `pc/` (extrair com `--strip-components=1`).
