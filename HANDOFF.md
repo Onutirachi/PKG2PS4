@@ -7,6 +7,7 @@ Atualizado: 2026-12-07 (-03:00)
 - [Interface em pt-BR e inglês](specs/20261207-1136-idiomas-pt-en/spec.md) — em andamento
 - [Revisão de design da interface](specs/20261207-1136-revisao-design/spec.md) — em andamento
 - [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
+- [Direção visual “Manifesto de carga”](specs/20261207-1148-visual-manifesto-de-carga/spec.md) — em andamento
 
 Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).

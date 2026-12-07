@@ -261,6 +261,7 @@ Mudanças que não estavam no plano inicial, cada uma com spec própria:
 - [Interface em pt-BR e inglês](../20261207-1136-idiomas-pt-en/spec.md) — em andamento
 - [Revisão de design da interface](../20261207-1136-revisao-design/spec.md) — em andamento
 - [DLC só licença](../20261207-1136-dlc-so-licenca/spec.md) — em andamento
+- [Direção visual “Manifesto de carga”](../20261207-1148-visual-manifesto-de-carga/spec.md) — em andamento
 
 ## Console de teste
 - PS4 no firmware **11.00**, GoldHEN **2.4b18.x** (usuário acha que b18.14, reinjetado em 2026-12-07), via modchip Lucyfox (PPPwn), injeção ~15 min; **PS4 Slim**.
