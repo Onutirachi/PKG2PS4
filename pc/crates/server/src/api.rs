@@ -29,6 +29,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::compare::{self, Badges};
 use crate::dialog::{Dialog, DialogError, PickKind, Picker};
+use crate::discovery::Discovery;
 use crate::installed::{Installed, InstalledState};
 use crate::jobs::{Enqueued, Job, NewJob, Queue, QueueError, UserRequest};
 use crate::library::{
@@ -43,6 +44,13 @@ struct AppState {
     library: Arc<Library>,
     settings: Arc<Settings>,
     dialog: Arc<Dialog>,
+    discovery: Arc<Discovery>,
+}
+
+impl FromRef<AppState> for Arc<Discovery> {
+    fn from_ref(s: &AppState) -> Self {
+        s.discovery.clone()
+    }
 }
 
 impl FromRef<AppState> for Arc<Dialog> {
@@ -94,6 +102,20 @@ pub fn router_with_picker(
     settings: Arc<Settings>,
     picker: Arc<dyn Picker>,
 ) -> Router {
+    let discovery = Arc::new(Discovery::new(settings.clone(), installed.clone()));
+    router_full(queue, installed, library, settings, picker, discovery)
+}
+
+/// Como [`router`], com o diálogo de arquivos e a descoberta escolhidos (o `serve` divide a
+/// descoberta com [`crate::discovery::run_tracker`]; os testes usam falsos).
+pub fn router_full(
+    queue: Arc<Queue>,
+    installed: Arc<Installed>,
+    library: Arc<Library>,
+    settings: Arc<Settings>,
+    picker: Arc<dyn Picker>,
+    discovery: Arc<Discovery>,
+) -> Router {
     Router::new()
         .route("/api/jobs", get(list).post(add))
         .route("/api/jobs/clear", post(clear))
@@ -116,6 +138,7 @@ pub fn router_with_picker(
             get(settings::get_settings).post(settings_change),
         )
         .route("/api/settings/test", post(settings_test))
+        .route("/api/discover", post(discover))
         .route("/api/events", get(events))
         .merge(crate::ui::router())
         .layer(axum::middleware::from_fn_with_state(
@@ -128,6 +151,7 @@ pub fn router_with_picker(
             library,
             settings,
             dialog: Arc::new(Dialog::new(picker)),
+            discovery,
         })
 }
 
@@ -474,6 +498,11 @@ async fn settings_test(
         None
     };
     Ok(Json(settings::test_connection(ip, ftp_skip).await))
+}
+
+/// Procura consoles na rede (T054). Leva cerca de 1,5 s.
+async fn discover(State(d): State<Arc<Discovery>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "consoles": d.search().await }))
 }
 
 fn json_event<T: Serialize>(value: &T) -> SseEvent {
@@ -1269,6 +1298,74 @@ mod tests {
         .into_make_service_with_connect_info::<std::net::SocketAddr>();
         tokio::spawn(async move { axum::serve(listener, app).await });
         port
+    }
+
+    #[tokio::test]
+    async fn discover_lists_consoles_and_choice_keeps_host_id() {
+        use pkg2ps4_ps4::discovery::Found;
+        let settings = Arc::new(Settings::in_memory());
+        let installed = Arc::new(Installed::in_memory());
+        let finder: crate::discovery::Finder = Arc::new(|| {
+            Box::pin(async {
+                vec![Found {
+                    ip: "192.168.0.200".parse().unwrap(),
+                    host_id: "2CCC44563FEE".into(),
+                    host_name: "PS4-341".into(),
+                    firmware: Some("11.00".into()),
+                    standby: true,
+                }]
+            })
+        });
+        let discovery = Arc::new(Discovery::with_finder(
+            settings.clone(),
+            installed.clone(),
+            finder,
+        ));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let icons = std::env::temp_dir().join("pkg2ps4-test-sem-icones");
+        let app = router_full(
+            Arc::new(Queue::in_memory()),
+            installed,
+            Arc::new(Library::in_memory(&icons)),
+            settings.clone(),
+            crate::dialog::native(),
+            discovery,
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let http = reqwest::Client::new();
+
+        let r: Value = http
+            .post(format!("{base}/api/discover"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let c = &r["consoles"][0];
+        assert_eq!(c["ip"], "192.168.0.200");
+        assert_eq!(c["host_name"], "PS4-341");
+        assert_eq!(c["firmware"], "11.00");
+        assert_eq!(c["standby"], true);
+        assert_eq!(settings.ps4_ip(), None, "buscar não escolhe sozinho");
+
+        let v: Value = http
+            .post(format!("{base}/api/settings"))
+            .json(&serde_json::json!({
+                "ps4_ip": "192.168.0.200", "host_id": "2CCC44563FEE", "host_name": "PS4-341"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(v["ps4_name"], "PS4-341");
+        assert_eq!(
+            settings.state().ps4_host_id.as_deref(),
+            Some("2CCC44563FEE")
+        );
     }
 
     #[tokio::test]

@@ -87,6 +87,12 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Procura consoles PS4 na rede (protocolo de descoberta do PS4, UDP 987).
+    Discover {
+        /// Saída em JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// FTP do GoldHEN no console (só leitura, para diagnóstico).
     Ftp {
         /// IP do PS4.
@@ -171,6 +177,7 @@ fn main() -> anyhow::Result<()> {
         .init();
     match cli.command {
         Command::Payload { action } => tokio::runtime::Runtime::new()?.block_on(payload(action)),
+        Command::Discover { json } => tokio::runtime::Runtime::new()?.block_on(discover(json)),
         Command::Ftp { ip, action } => tokio::runtime::Runtime::new()?.block_on(ftp(ip, action)),
         Command::Installed { ip, json } => {
             tokio::runtime::Runtime::new()?.block_on(installed(ip, json))
@@ -484,5 +491,28 @@ fn library(folders: &[PathBuf], data: Option<&std::path::Path>, json: bool) -> a
         stats.errors,
         stats.elapsed.as_secs_f64()
     );
+    Ok(())
+}
+
+async fn discover(json: bool) -> anyhow::Result<()> {
+    let found = pkg2ps4_ps4::discovery::discover().await;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&found)?);
+        return Ok(());
+    }
+    if found.is_empty() {
+        println!(
+            "nenhum PS4 respondeu (ligado e na mesma rede? com firewall no PC, libere a porta UDP {})",
+            pkg2ps4_ps4::discovery::REPLY_PORT
+        );
+    }
+    for f in found {
+        let state = if f.standby { "em repouso" } else { "ligado" };
+        let fw = f.firmware.as_deref().unwrap_or("?");
+        println!(
+            "{}  {}  firmware {fw}  {state}  host-id {}",
+            f.ip, f.host_name, f.host_id
+        );
+    }
     Ok(())
 }

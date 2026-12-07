@@ -4,6 +4,7 @@ pub mod api;
 pub mod compare;
 pub mod coverage;
 pub mod dialog;
+pub mod discovery;
 pub mod files;
 mod icons;
 pub mod installed;

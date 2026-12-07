@@ -256,7 +256,7 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 Mudanças que não estavam no plano inicial, cada uma com spec própria:
 - [Política de reenvio do payload](../20261207-0931-payload-reenvio/spec.md) — concluída
 - [Fila e interface agrupadas por Title ID](../20261207-0931-fila-por-title-id/spec.md) — concluída
-- [Descoberta do PS4 na rede](../20261207-1103-descoberta-ps4/spec.md) — em andamento
+- [Descoberta do PS4 na rede](../20261207-1103-descoberta-ps4/spec.md) — concluída
 - [Redesenho da interface](../20261207-1136-redesenho-interface/spec.md) — concluída
 - [Interface em pt-BR e inglês](../20261207-1136-idiomas-pt-en/spec.md) — concluída
 - [Revisão de design da interface](../20261207-1136-revisao-design/spec.md) — concluída

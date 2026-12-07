@@ -23,6 +23,9 @@ const UI = {
   hosts: new Map(), // arquivo de outra edição → Title ID do jogo que o aceita (hostLinks)
   othersOpen: false, // "Outros arquivos" aberto (a lista é redesenhada a cada mudança)
   test: null, // último resultado de "Testar conexão"
+  finding: false, // "Procurar PS4" em andamento
+  found: null, // consoles da última busca (null: nenhuma busca)
+  autoFound: false, // a busca automática (sem IP salvo) já rodou nesta página
   allPaths: [], // o que o "Instalar tudo" do topo mandaria agora
 };
 
@@ -737,6 +740,7 @@ function renderConfig() {
   } else {
     checks.hidden = true;
   }
+  renderFound();
   $('cfg-remote').checked = st.remote_access;
   $('cfg-lang').value = langChoice();
   const lan = $('cfg-lanurl');
@@ -757,6 +761,65 @@ function renderConfig() {
         ${errs.has(p) ? `<span class="n err">${esc(tx(errs.get(p)))}</span>` : ''}
         <button class="btn small icon flat" data-rmfile="${esc(p)}" aria-label="${esc(t('cfg.rmFile'))}" title="${esc(t('cfg.rmTitle'))}">${ic('trash')}</button></li>`).join('')
     : `<li class="none">${esc(t('cfg.noFiles'))}</li>`;
+}
+
+// ---------- descoberta do PS4 (T054) ----------
+
+function consoleState(f) {
+  return t(f.standby ? 'find.standby' : 'find.on');
+}
+
+function renderFound() {
+  const btn = $('cfg-find');
+  btn.disabled = UI.finding;
+  btn.querySelector('.txt').textContent = t(UI.finding ? 'find.finding' : 'find.button');
+  const list = $('cfg-found');
+  if (UI.finding) {
+    list.hidden = false;
+    list.innerHTML = `<li class="none">${esc(t('find.wait'))}</li>`;
+    return;
+  }
+  if (!UI.found) {
+    list.hidden = true;
+    return;
+  }
+  list.hidden = false;
+  const saved = S.settings.ps4_ip;
+  list.innerHTML = UI.found.length
+    ? UI.found.map((f) => `<li><span class="p"><b>${esc(f.host_name || 'PS4')}</b> ${esc(f.ip)}</span>
+        ${f.firmware ? `<span class="tag">FW ${esc(f.firmware)}</span>` : ''}
+        <span class="n${f.standby ? ' rest' : ''}">${esc(consoleState(f))}</span>
+        ${f.ip === saved
+          ? `<span class="n used">${esc(t('find.inUse'))}</span>`
+          : `<button class="btn small" data-use="${esc(f.ip)}">${esc(t('find.use'))}</button>`}</li>`).join('')
+    : `<li class="none">${esc(t('find.none'))}</li>`;
+}
+
+async function findConsoles() {
+  if (UI.finding) return;
+  UI.finding = true;
+  draw();
+  try {
+    UI.found = (await api('POST', '/api/discover')).consoles;
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    UI.finding = false;
+    draw();
+  }
+}
+
+async function useConsole(ip) {
+  const f = (UI.found || []).find((x) => x.ip === ip);
+  if (!f) return;
+  try {
+    S.settings = await api('POST', '/api/settings', { ps4_ip: f.ip, host_id: f.host_id, host_name: f.host_name });
+    UI.ipDirty = false;
+    $('cfg-ip').value = f.ip;
+    toast(t('toast.consoleChosen', { name: f.host_name || 'PS4', ip: f.ip }));
+    draw();
+    if (UI.tab === 'settings') testConnection();
+  } catch (e) { toast(e.message, true); }
 }
 
 // ---------- desenho ----------
@@ -800,7 +863,17 @@ function patchJob(j) {
 }
 
 function renderCounts() {
-  $('noip').hidden = !CONN.live || !!S.settings.ps4_ip || UI.tab === 'settings' || DEMO.on;
+  const noip = $('noip');
+  noip.hidden = !CONN.live || !!S.settings.ps4_ip || UI.tab === 'settings' || DEMO.on;
+  if (!noip.hidden) {
+    // Sem IP salvo: a busca automática mostra o que achou (um console: botão para usar).
+    const found = UI.found || [];
+    const html = found.length === 1
+      ? `${esc(t('bar.foundOne', { name: found[0].host_name || 'PS4', ip: found[0].ip }))}
+         <button class="btn small" data-use="${esc(found[0].ip)}">${esc(t('find.use'))}</button>`
+      : found.length > 1 ? t('bar.foundMany', { n: found.length }) : t('bar.noip');
+    if (noip.dataset.html !== html) { noip.innerHTML = html; noip.dataset.html = html; }
+  }
   $('demo').hidden = !DEMO.on;
   $('count-library').textContent = S.library.items.filter((it) => !it.error).length || '';
   $('count-ps4').textContent = S.installed.items.length || '';
@@ -1014,6 +1087,11 @@ function onEvent(ev) {
       S.badges = { ...ev.badges, ...DEMO.badges };
       S.settings = ev.settings;
       S.dialog = !!ev.dialog;
+      // Sem IP salvo: procura o console sozinho, uma vez por página.
+      if (!S.settings.ps4_ip && !UI.autoFound && !DEMO.on) {
+        UI.autoFound = true;
+        findConsoles();
+      }
       break;
     case 'settings':
       S.settings = ev.settings;
@@ -1183,6 +1261,11 @@ function bind() {
     } catch (err) { toast(err.message, true); }
   });
   $('cfg-test').addEventListener('click', testConnection);
+  $('cfg-find').addEventListener('click', findConsoles);
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-use]');
+    if (b) useConsole(b.dataset.use);
+  });
   $('cfg-lang').addEventListener('change', (e) => setLang(e.target.value));
   $('cfg-remote').addEventListener('change', async (e) => {
     const on = e.target.checked;

@@ -164,7 +164,11 @@ impl Console for Ps4Console {
         let mut policy = self.policy.lock().await;
         let client = pkg2ps4_ps4::console::ensure_payload(ip, false, &mut policy, report)
             .await
-            .map_err(|e| ConsoleError::offline(e.text()))?;
+            .map_err(|e| {
+                // Pode ter mudado de IP (T054): a descoberta confere.
+                self.settings.console_unreachable();
+                ConsoleError::offline(e.text())
+            })?;
         *self.client.lock().await = Some(client);
         Ok(())
     }

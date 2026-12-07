@@ -36,6 +36,14 @@ const STATE_VERSION: u32 = 1;
 pub struct SettingsState {
     /// IP do PS4; `None` até o usuário informar.
     pub ps4_ip: Option<IpAddr>,
+    /// `host-id` do console no IP salvo, visto pela descoberta (T054): serve para reencontrá-lo se o
+    /// IP mudar. Some quando o IP muda por outro caminho.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ps4_host_id: Option<String>,
+    /// Nome do console no IP salvo (descoberta), para reencontrá-lo quando o `host-id` muda (Wi-Fi ×
+    /// cabo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ps4_name: Option<String>,
     /// Interface aberta para outros aparelhos da rede (celular).
     pub remote_access: bool,
 }
@@ -53,6 +61,8 @@ pub struct Settings {
     path: Option<PathBuf>,
     /// Porta da interface (para mostrar o endereço de acesso pela rede).
     ui_port: u16,
+    /// Avisado quando o console para de responder no IP salvo (T054).
+    unreachable: tokio::sync::Notify,
 }
 
 impl Settings {
@@ -84,6 +94,7 @@ impl Settings {
             state: watch::channel(state).0,
             path,
             ui_port,
+            unreachable: tokio::sync::Notify::new(),
         }
     }
 
@@ -93,6 +104,29 @@ impl Settings {
 
     pub fn ps4_ip(&self) -> Option<IpAddr> {
         self.state.borrow().ps4_ip
+    }
+
+    /// Troca o IP; o `host-id` e o nome vão junto (os do console escolhido na descoberta, ou nada se o
+    /// IP foi digitado). Mesmo IP sem console: mantém o que se sabia.
+    pub fn set_ip(&self, ip: IpAddr, console: Option<(String, String)>) -> bool {
+        self.update(|s| {
+            if s.ps4_ip != Some(ip) || console.is_some() {
+                let (id, name) = console.unzip();
+                s.ps4_ip = Some(ip);
+                s.ps4_host_id = id;
+                s.ps4_name = name;
+            }
+        })
+    }
+
+    /// O console não respondeu no IP salvo: a descoberta procura se ele mudou de IP.
+    pub fn console_unreachable(&self) {
+        self.unreachable.notify_one();
+    }
+
+    /// Espera o próximo [`Self::console_unreachable`] (um aviso dado antes fica guardado).
+    pub async fn wait_unreachable(&self) {
+        self.unreachable.notified().await;
     }
 
     /// Avisa a cada mudança.
@@ -133,6 +167,7 @@ impl Settings {
         SettingsView {
             lan_url: lan_url(s.ps4_ip, self.ui_port),
             ps4_ip: s.ps4_ip,
+            ps4_name: s.ps4_name,
             remote_access: s.remote_access,
         }
     }
@@ -141,6 +176,8 @@ impl Settings {
 #[derive(Debug, Clone, Serialize)]
 pub struct SettingsView {
     pub ps4_ip: Option<IpAddr>,
+    /// Nome do console, quando a descoberta o viu no IP salvo.
+    pub ps4_name: Option<String>,
     pub remote_access: bool,
     /// Endereço da interface na rede local (`None` sem rede).
     pub lan_url: Option<String>,
@@ -421,9 +458,12 @@ pub(crate) async fn get_settings(State(s): State<Arc<Settings>>) -> Json<Setting
     Json(s.view())
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub(crate) struct SettingsChange {
     ps4_ip: Option<String>,
+    /// Console escolhido na lista da descoberta (junto com o `ps4_ip` dele).
+    host_id: Option<String>,
+    host_name: Option<String>,
     remote_access: Option<bool>,
 }
 
@@ -440,14 +480,16 @@ pub(crate) fn apply(
         .transpose()
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let before = s.ps4_ip();
-    s.update(|st| {
-        if let Some(ip) = ip {
-            st.ps4_ip = Some(ip);
-        }
-        if let Some(r) = change.remote_access {
-            st.remote_access = r;
-        }
-    });
+    if let Some(ip) = ip {
+        let console = change
+            .host_id
+            .filter(|id| !id.is_empty())
+            .map(|id| (id, change.host_name.unwrap_or_default()));
+        s.set_ip(ip, console);
+    }
+    if let Some(r) = change.remote_access {
+        s.update(|st| st.remote_access = r);
+    }
     Ok((s.view(), s.ps4_ip() != before))
 }
 
@@ -517,6 +559,22 @@ mod tests {
     }
 
     #[test]
+    fn host_id_follows_the_ip() {
+        let s = Settings::in_memory();
+        let ip = |t: &str| t.parse::<IpAddr>().unwrap();
+        let console = || Some(("2CCC44563FEE".to_owned(), "PS4-341".to_owned()));
+        assert!(s.set_ip(ip("192.168.0.200"), console()));
+        assert_eq!(s.state().ps4_host_id.as_deref(), Some("2CCC44563FEE"));
+        // Mesmo IP digitado de novo: mantém o console.
+        assert!(!s.set_ip(ip("192.168.0.200"), None));
+        assert_eq!(s.state().ps4_name.as_deref(), Some("PS4-341"));
+        // IP novo digitado: o console é outro (ou não se sabe).
+        assert!(s.set_ip(ip("192.168.0.92"), None));
+        assert_eq!(s.state().ps4_host_id, None);
+        assert_eq!(s.state().ps4_name, None);
+    }
+
+    #[test]
     fn apply_changes_only_given_fields() {
         let s = Settings::in_memory();
         let (v, ip_changed) = apply(
@@ -524,6 +582,7 @@ mod tests {
             SettingsChange {
                 ps4_ip: Some("192.168.0.200".into()),
                 remote_access: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -536,6 +595,7 @@ mod tests {
             SettingsChange {
                 ps4_ip: None,
                 remote_access: Some(true),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -548,6 +608,7 @@ mod tests {
             SettingsChange {
                 ps4_ip: Some("abc".into()),
                 remote_access: Some(false),
+                ..Default::default()
             },
         )
         .unwrap_err();

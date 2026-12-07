@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 futures-util.workspace = true
 hex.workspace = true
+if-addrs.workspace = true
 pkg2ps4-pkg.workspace = true
 reqwest.workspace = true
 serde.workspace = true

@@ -193,7 +193,7 @@ impl Installed {
         self.wake.notify_one();
     }
 
-    fn take_request(&self) -> bool {
+    pub(crate) fn take_request(&self) -> bool {
         self.requested.swap(false, Ordering::SeqCst)
     }
 
@@ -266,6 +266,8 @@ impl InstalledSource for FtpSource {
             )
         })?;
         let mut ftp = FtpClient::connect(addr).await.map_err(|e| {
+            // Pode ter mudado de IP (T054): a descoberta confere.
+            self.settings.console_unreachable();
             text!(
                 "o FTP do GoldHEN não respondeu (porta {FTP_PORT})",
                 "GoldHEN's FTP did not respond (port {FTP_PORT})"

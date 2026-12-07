@@ -2,6 +2,7 @@
 
 pub mod binloader;
 pub mod console;
+pub mod discovery;
 pub mod errors;
 pub mod ftp;
 #[cfg(test)]

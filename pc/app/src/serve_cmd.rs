@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
+use pkg2ps4_server::discovery::{Discovery, TRACK_GAP, run_tracker};
 use pkg2ps4_server::files::FileRegistry;
 use pkg2ps4_server::installed::{FtpSource, Installed, ScanConfig, run_scanner};
 use pkg2ps4_server::jobs::Queue;
@@ -47,8 +48,9 @@ pub async fn run(
     let files = FileRegistry::new();
     let settings = Arc::new(Settings::open(&data_dir.join("settings.json"), ui_port));
     if let Some(ip) = ip {
-        settings.update(|s| s.ps4_ip = Some(ip));
+        settings.set_ip(ip, None);
     }
+    let discovery = Arc::new(Discovery::new(settings.clone(), installed.clone()));
 
     // Arquivos para o console: precisa escutar na rede local.
     let file_listener =
@@ -81,6 +83,7 @@ pub async fn run(
         ScanConfig::default(),
     ));
     tokio::spawn(run_library(library.clone()));
+    tokio::spawn(run_tracker(discovery.clone(), TRACK_GAP));
     let file_app = pkg2ps4_server::files::router(files);
     tokio::spawn(async move { axum::serve(file_listener, file_app).await });
 
@@ -97,8 +100,15 @@ pub async fn run(
         "PKG2PS4: interface em http://127.0.0.1:{ui_port} ({remote}) · arquivos na porta {file_port} · {console} · dados em {}",
         data_dir.display()
     );
-    let app = pkg2ps4_server::api::router(queue.clone(), installed, library, settings)
-        .into_make_service_with_connect_info::<SocketAddr>();
+    let app = pkg2ps4_server::api::router_full(
+        queue.clone(),
+        installed,
+        library,
+        settings,
+        pkg2ps4_server::dialog::native(),
+        discovery,
+    )
+    .into_make_service_with_connect_info::<SocketAddr>();
     // Sem desligamento "gracioso": páginas abertas mantêm o SSE para sempre. O estado já está no disco;
     // só grava o progresso pendente.
     tokio::select! {

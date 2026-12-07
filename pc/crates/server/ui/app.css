@@ -358,6 +358,11 @@ details.others .row.simple { grid-template-columns: minmax(0, 1fr) 148px; }
 .paths li .n { color: var(--text-2); font: 500 var(--fs-label) var(--font-mono); white-space: nowrap; }
 .paths li .n.err { color: var(--bad); font-family: var(--font-sans); white-space: normal; }
 .paths li.none { color: var(--text-3); background: none; padding-left: 0; }
+.btn.find { margin-bottom: var(--sp-3); }
+.found li .p b { font-family: var(--font-sans); font-weight: 600; margin-right: var(--sp-2); }
+.found li .n.rest { color: var(--warn); }
+.found li .n.used { padding-right: var(--sp-3); color: var(--ok); }
+.bar-msg .btn.small { margin-left: var(--sp-3); vertical-align: middle; }
 .addpath { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .addpath input { flex: 1 1 240px; }
 select.select { min-width: 240px; font: inherit; cursor: pointer; }

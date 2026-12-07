@@ -3,7 +3,6 @@
 Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
-- [Descoberta do PS4 na rede](specs/20261207-1103-descoberta-ps4/spec.md) — em andamento
 - [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
 
 Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
@@ -14,13 +13,13 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T036, T050–T053, T055, T056, T058, T059.
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T036, T050–T056, T058, T059.
 - Payload 0.2.2 no console (12850): 1 thread de escuta + 4 de trabalho, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
-- PC: `ps4::payload`, `ps4::errors`, `ps4::console`, `ps4::ftp`, `ps4::installed`, `server::files`,
-  `server::jobs`, `server::worker`, `server::installed`, `server::library`, `server::compare`, `server::settings`, `server::dialog`, `server::api`, `server::ui` (página em `pc/crates/server/ui/`). CLI: `inspect`,
-  `install`, `serve`, `library`, `installed`, `ftp`, `payload`.
+- PC: `ps4::payload`, `ps4::errors`, `ps4::console`, `ps4::discovery`, `ps4::ftp`, `ps4::installed`, `server::files`,
+  `server::jobs`, `server::worker`, `server::installed`, `server::library`, `server::compare`, `server::settings`, `server::discovery`, `server::dialog`, `server::api`, `server::ui` (página em `pc/crates/server/ui/`). CLI: `inspect`,
+  `install`, `serve`, `library`, `installed`, `discover`, `ftp`, `payload`.
 - **`pkg2ps4 serve` validado no console** (research §12): Crash completo (jogo 22,7 GB + patch + 2 DLCs) pela
   API em ~14 min, % do PC = % do console, payload vivo do início ao fim.
 - T024: payload sobrevive ao repouso (responde de primeira ao acordar, sem reenvio). No repouso o PS4 sai da
@@ -31,6 +30,14 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   "console na rede" pela 12850 (RST), nunca pela 9090 (research §13).
 
 ## Próximo passo
+- **T054 feito** (spec, Decisões 2026-12-07 T054): "Procurar PS4" nas Configurações (lista com nome, IP,
+  FW, Ligado/Em repouso, Usar este); sem IP salvo a página procura sozinha e a faixa do topo oferece
+  "Usar este"; o `serve` guarda `host-id`/nome e troca o IP sozinho quando o console some e reaparece
+  em outro IP (conferido: .201 salvo → .200). CLI `pkg2ps4 discover`. Pedido sai da porta 12987/udp
+  (no Linux com ufw/firewalld é preciso liberá-la: o PS4 responde de outra porta e o firewall descarta).
+  Falta ver com o console: resposta em repouso (`620`; o console pode sair da rede no repouso) e se
+  o `host-id` muda no cabo (não é o MAC do Wi-Fi, então provavelmente não). Para ver na tela, reabrir
+  o `serve` com o build novo (o aberto é anterior).
 - **T058 feito** (spec, Decisões 2026-12-07 T058): direção visual "Manifesto de carga" no lugar do
   CapturaX: tokens no topo do `app.css`, IBM Plex embutida (`ui/fonts/`, rota `/fonts/*`), logo do
   usuário (`PKG2PS4.svg`) no menu, ícones nos botões óbvios, selo de tipo em cada arquivo, só três
@@ -66,7 +73,7 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   cópia por FTP + instalação local. Precisa do console.
 - T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente
   do navegador (janela em primeiro plano como dona; `unsafe_code` agora `deny` com `allow` local).
-- **Próximo**: T054 (descoberta UDP 987), T031/T034 e o T060; T035 (DLC só licença) quando o console estiver à mão.
+- **Próximo**: T031/T034 e o T060; T035 (DLC só licença) quando o console estiver à mão.
 - Python no Windows: gravar com `newline=''` (senão vira CRLF).
 - Linux: mandar o tar por um `ssh … "cat > /tmp/pc.tgz"` separado e só depois rodar o script com
   `bash -s` (os dois no mesmo stdin = código não chega). Em `~/pkg2ps4-build/src/` fica o **conteúdo** de

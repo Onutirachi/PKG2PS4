@@ -19,6 +19,7 @@
   <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6.5 6.5h11v11h-11z"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-3h5v3M6.5 6.5l1 14h9l1-14M10.5 10.5v6M13.5 10.5v6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 1 0 0-13zM15.5 15.5l5 5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 5.5h6l2 2.5h9v11.5h-17z"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4"/></symbol>
@@ -97,7 +98,9 @@
     <header class="head"><h1 data-i18n="nav.settings">Configurações</h1></header>
     <div class="panel">
       <h2>PS4</h2>
-      <p class="hint" data-i18n="cfg.ipHint">IP do console na sua rede. No PS4: Configurações › Rede › Ver status da conexão.</p>
+      <p class="hint" data-i18n="cfg.ipHint">Procure o console na rede ou digite o IP dele (no PS4: Configurações › Rede › Ver status da conexão).</p>
+      <button type="button" class="btn find" id="cfg-find"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="txt">Procurar PS4</span></button>
+      <ul class="paths found" id="cfg-found" hidden></ul>
       <form class="addpath" id="cfg-ip-form">
         <input type="text" id="cfg-ip" class="mono" inputmode="decimal" placeholder="ex.: 192.168.0.200" autocomplete="off" aria-label="IP do PS4" data-i18n-attr="placeholder:cfg.ipPlaceholder;aria-label:cfg.ipLabel">
         <button class="btn" id="cfg-ip-save" data-i18n="cfg.save">Salvar</button>

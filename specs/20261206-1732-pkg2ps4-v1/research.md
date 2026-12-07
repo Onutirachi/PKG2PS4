@@ -349,7 +349,12 @@ device-discovery-protocol-version:00020020
   `host-request-port:997` · `device-discovery-protocol-version:00020020` · `system-version:11008001`.
 - `system-version` 11008001 = firmware 11.00. Pelo que se sabe do protocolo, em repouso a resposta é
   `620 Server Standby` (só se o console continuar na rede no repouso); **não testado**.
-- `host-id` parece ser o MAC da placa ativa (prefixo 2C:CC:44): pode mudar entre Wi-Fi e cabo; conferir
-  antes de usá-lo para reencontrar o console.
+- `host-id` **não** é o MAC da placa ativa: com o console no Wi-Fi (.200), o ARP dá `e8:d8:19:a4:f0:91`
+  e o `host-id` é `2CCC44563FEE` (prefixo Sony 2C:CC:44). Provavelmente o MAC do cabo ou um ID fixo;
+  mudança entre Wi-Fi e cabo não conferida (T054).
+- O console responde **de uma porta qualquer** (ex.: 58925), não da 987, para a porta de origem do
+  pedido, também a pedido direto (unicast). Firewall com estado não liga a resposta ao pedido: no
+  Linux de build (ufw ativo) nada chega, nem por broadcast nem direto. No Windows chega. Saída: porta
+  de origem fixa (12987) para o usuário liberar.
 - Pode falhar com isolamento de clientes no roteador ou se o broadcast sair pela placa errada (VPN,
   Hyper-V).
