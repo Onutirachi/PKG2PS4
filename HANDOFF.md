@@ -3,7 +3,7 @@
 Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
-- [Release da v1](specs/20261207-2002-release-v1/spec.md) — em andamento (T061, T062).
+- [Release da v1](specs/20261207-2002-release-v1/spec.md) — em andamento (T061 feito, falta T062).
 - Base: [PKG2PS4 v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — concluída (aceite com o console no T060).
   A lista das mini-specs, todas concluídas, está no fim dela.
 
@@ -22,10 +22,15 @@ Atualizado: 2026-12-07 (-03:00)
   `server::discovery`, `server::dialog`, `server::api`, `server::ui` (página em `pc/crates/server/ui/`).
   CLI: `inspect`, `install`, `serve`, `library`, `installed`, `discover`, `ftp`, `payload`.
 
+- Release (T061): versão 1.0.0; `bash scripts/release.sh` gera `dist/pkg2ps4-1.0.0-windows-x86_64.zip` e
+  `…-linux-x86_64.tar.gz` (Linux em musl, compilado em `~/pkg2ps4-build/release/`). Sem subcomando o
+  executável roda o `serve` e abre o navegador (`--no-browser` desliga); segunda instância só abre o navegador.
+
 ## Próximo passo
-- T061: README, build de release (Windows e Linux), ícone do executável.
-- T062: suíte de testes e teste de fumaça do executável no Linux (máquina CachyOS). Nenhum dos dois
-  precisa do console.
+- T062: `cargo test` no Windows e no Linux e teste de fumaça do executável de release (musl) no Linux:
+  abre, serve a página em 12870, sem navegador (sem DISPLAY). Não precisa do console.
+- Pendente do usuário: dar duplo clique no `pkg2ps4.exe` de release (abre o navegador; o firewall vai
+  perguntar, porque é um caminho novo) e conferir o ícone no Explorer.
 
 ## Para observar (fora da v1)
 - Item que falhou por "tarefa sumiu" responde 404 ao token velho se o console retomar a tarefa (ex.: HD

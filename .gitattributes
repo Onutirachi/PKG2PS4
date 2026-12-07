@@ -1,6 +1,7 @@
 # Tudo em LF no repositório (o payload compila no Linux/WSL)
 * text=auto eol=lf
 *.png binary
+*.ico binary
 *.bin binary
 *.pkg binary
 *.ps1 text eol=crlf

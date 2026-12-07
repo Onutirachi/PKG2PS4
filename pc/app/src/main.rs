@@ -14,10 +14,15 @@ use pkg2ps4_ps4::binloader;
 use pkg2ps4_ps4::payload::PayloadClient;
 
 #[derive(Parser)]
-#[command(version, about)]
+#[command(
+    version,
+    about,
+    after_help = "Sem comando, roda o `serve` e abre a interface no navegador."
+)]
 struct Cli {
+    /// Sem subcomando, roda o `serve` com as opções padrão (duplo clique no executável).
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -65,6 +70,9 @@ enum Command {
         /// Porta do servidor de arquivos (rede local, o console baixa daqui).
         #[arg(long, default_value_t = 12860)]
         file_port: u16,
+        /// Não abre o navegador na interface ao iniciar.
+        #[arg(long)]
+        no_browser: bool,
     },
     /// Varre pastas de PKGs como a biblioteca do servidor e lista o que achou.
     Library {
@@ -163,8 +171,14 @@ enum PayloadAction {
 }
 
 fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
-    let default_log = if matches!(cli.command, Command::Serve { .. }) {
+    let command = Cli::parse().command.unwrap_or(Command::Serve {
+        ip: None,
+        data: None,
+        ui_port: 12870,
+        file_port: 12860,
+        no_browser: false,
+    });
+    let default_log = if matches!(command, Command::Serve { .. }) {
         "info"
     } else {
         "warn"
@@ -175,7 +189,7 @@ fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| default_log.into()),
         )
         .init();
-    match cli.command {
+    match command {
         Command::Payload { action } => tokio::runtime::Runtime::new()?.block_on(payload(action)),
         Command::Discover { json } => tokio::runtime::Runtime::new()?.block_on(discover(json)),
         Command::Ftp { ip, action } => tokio::runtime::Runtime::new()?.block_on(ftp(ip, action)),
@@ -193,9 +207,16 @@ fn main() -> anyhow::Result<()> {
             data,
             ui_port,
             file_port,
+            no_browser,
         } => {
             let data = data.unwrap_or_else(serve_cmd::default_data_dir);
-            tokio::runtime::Runtime::new()?.block_on(serve_cmd::run(ip, data, ui_port, file_port))
+            tokio::runtime::Runtime::new()?.block_on(serve_cmd::run(
+                ip,
+                data,
+                ui_port,
+                file_port,
+                !no_browser,
+            ))
         }
         Command::Library {
             folders,

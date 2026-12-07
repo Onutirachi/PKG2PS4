@@ -17,5 +17,8 @@ pkg2ps4-pkg.workspace = true
 pkg2ps4-ps4.workspace = true
 pkg2ps4-server.workspace = true
 
+[build-dependencies]
+winresource.workspace = true
+
 [lints]
 workspace = true

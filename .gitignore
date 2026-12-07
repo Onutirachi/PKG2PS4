@@ -7,6 +7,9 @@
 
 # Payload (build)
 /payload/build/
+
+# Pacotes de release (scripts/release.sh)
+/dist/
 *.o
 
 # Dados locais do servidor em execução

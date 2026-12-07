@@ -3,7 +3,7 @@ resolver = "3"
 members = ["app", "crates/pkg", "crates/ps4", "crates/server", "crates/text"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -35,6 +35,7 @@ raw-window-handle = "0.6.2"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+winresource = "0.1.34"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
