@@ -43,15 +43,18 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [ ] T040 Pastas da biblioteca: varredura, cache de metadados e ícones, atualização incremental.
 - [x] T041 Cliente FTP mínimo (PASV, LIST, SIZE, RETR parcial, ABOR) tolerante às manias do FTPS4.
       Testes com servidor FTP simulado. (`ps4::ftp` + `pkg2ps4 ftp ls|size|get`; validado no console, research §9.)
-- [~] T042 Varredura do instalado (interno + externo): app/patch/addcont, param.sfo dos .pkg instalados,
+- [x] T042 Varredura do instalado (interno + externo): app/patch/addcont, param.sfo dos .pkg instalados,
       ícones do appmeta, app.db/addcont.db só leitura. `[PS4]` para validar.
-      (`ps4::installed` + `pkg2ps4 installed`: 27 itens em 4,2 s com a rede ociosa. Falta: descartar que o
-      FTP derrubou o payload (research §10) e ligar ao servidor/interface.)
+      (`ps4::installed` + `pkg2ps4 installed`: 27 itens em 4,2 s com a rede ociosa. No servidor:
+      `server::installed` varre ao abrir, a pedido, ao concluir item e a cada 10 min, nunca com a fila
+      ocupada; `GET /api/installed`, `POST /api/installed/scan`, evento SSE `installed`; alimenta
+      `set_installed_bases`. Validado no console: 28 itens em ~4 s, payload vivo depois (research §14).)
 - [ ] T043 Comparação biblioteca × instalado (selos: novo, instalado, update, mais novo, base ausente).
 
 ## Fase 5 — Interface
 - [ ] T050 Layout: abas Biblioteca / Fila / No PS4 / Configurações; blocos com ícone e nome no estilo PS4;
-      um bloco por jogo (Title ID) com updates e DLCs aninhados embaixo.
+      um bloco por jogo (Title ID) com updates e DLCs aninhados embaixo. A aba No PS4 usa o `installed`
+      do SSE; falta servir os ícones do instalado (`icon_path`, via FTP, com cache no PC).
 - [ ] T051 Fila com progresso ao vivo (SSE), ações por item, reconexão automática do SSE.
 - [ ] T052 Configurações: IP do PS4, pastas, testar conexão, acesso pela rede com PIN.
 - [ ] T053 Diálogo nativo "adicionar arquivos" (só no próprio PC).

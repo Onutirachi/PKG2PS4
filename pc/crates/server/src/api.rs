@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{FromRef, Path, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -19,16 +19,37 @@ use pkg2ps4_pkg::{PkgFile, is_secondary_part};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::installed::{Installed, InstalledState};
 use crate::jobs::{Job, NewJob, Queue, QueueError, UserRequest};
 
-pub fn router(queue: Arc<Queue>) -> Router {
+#[derive(Clone)]
+struct AppState {
+    queue: Arc<Queue>,
+    installed: Arc<Installed>,
+}
+
+impl FromRef<AppState> for Arc<Queue> {
+    fn from_ref(s: &AppState) -> Self {
+        s.queue.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<Installed> {
+    fn from_ref(s: &AppState) -> Self {
+        s.installed.clone()
+    }
+}
+
+pub fn router(queue: Arc<Queue>, installed: Arc<Installed>) -> Router {
     Router::new()
         .route("/api/jobs", get(list).post(add))
         .route("/api/jobs/clear", post(clear))
         .route("/api/jobs/{id}", delete(remove))
         .route("/api/jobs/{id}/{action}", post(action))
+        .route("/api/installed", get(installed_state))
+        .route("/api/installed/scan", post(installed_scan))
         .route("/api/events", get(events))
-        .with_state(queue)
+        .with_state(AppState { queue, installed })
 }
 
 struct ApiError(StatusCode, String);
@@ -149,34 +170,65 @@ async fn clear(State(q): State<Arc<Queue>>) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "removed": q.clear_finished() }))
 }
 
+/// O que está instalado no console (última varredura).
+async fn installed_state(State(i): State<Arc<Installed>>) -> Json<InstalledState> {
+    Json(i.state())
+}
+
+/// Pede uma nova varredura; ela começa assim que a fila liberar a vez. O resultado chega pelo evento
+/// `installed`.
+async fn installed_scan(State(i): State<Arc<Installed>>) -> (StatusCode, Json<InstalledState>) {
+    i.request_scan();
+    (StatusCode::ACCEPTED, Json(i.state()))
+}
+
 fn json_event<T: Serialize>(value: &T) -> SseEvent {
     SseEvent::default().data(serde_json::to_string(value).unwrap_or_default())
 }
 
-fn snapshot_event(jobs: &[Job]) -> SseEvent {
-    json_event(&serde_json::json!({ "type": "snapshot", "jobs": jobs }))
+fn snapshot_event(jobs: &[Job], installed: &InstalledState) -> SseEvent {
+    json_event(&serde_json::json!({ "type": "snapshot", "jobs": jobs, "installed": installed }))
 }
 
-/// Lista completa e depois as mudanças, para sempre.
+fn installed_event(installed: &InstalledState) -> SseEvent {
+    json_event(&serde_json::json!({ "type": "installed", "installed": installed }))
+}
+
+/// Lista completa (fila e instalado) e depois as mudanças, para sempre.
 async fn events(
     State(q): State<Arc<Queue>>,
+    State(i): State<Arc<Installed>>,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+    let mut irx = i.subscribe();
     let (jobs, rx) = q.snapshot_and_subscribe();
-    let first = Some(snapshot_event(&jobs));
-    let stream = futures_util::stream::unfold((first, rx, q), |(first, mut rx, q)| async move {
-        if let Some(ev) = first {
-            return Some((Ok(ev), (None, rx, q)));
-        }
-        match rx.recv().await {
-            Ok(e) => Some((Ok(json_event(&e)), (None, rx, q))),
-            Err(RecvError::Lagged(_)) => {
-                // Ficou para trás: manda tudo de novo.
-                let (jobs, rx) = q.snapshot_and_subscribe();
-                Some((Ok(snapshot_event(&jobs)), (None, rx, q)))
+    let first = Some(snapshot_event(&jobs, &irx.borrow_and_update()));
+    let stream = futures_util::stream::unfold(
+        (first, rx, irx, q),
+        |(first, mut rx, mut irx, q)| async move {
+            if let Some(ev) = first {
+                return Some((Ok(ev), (None, rx, irx, q)));
             }
-            Err(RecvError::Closed) => None,
-        }
-    });
+            tokio::select! {
+                r = rx.recv() => match r {
+                    Ok(e) => Some((Ok(json_event(&e)), (None, rx, irx, q))),
+                    Err(RecvError::Lagged(_)) => {
+                        // Ficou para trás: manda tudo de novo.
+                        let (jobs, rx) = q.snapshot_and_subscribe();
+                        let ev = snapshot_event(&jobs, &irx.borrow_and_update());
+                        Some((Ok(ev), (None, rx, irx, q)))
+                    }
+                    Err(RecvError::Closed) => None,
+                },
+                r = irx.changed() => match r {
+                    Ok(()) => {
+                        let ev = installed_event(&irx.borrow_and_update());
+                        Some((Ok(ev), (None, rx, irx, q)))
+                    }
+                    Err(_) => None,
+                },
+            }
+        },
+    );
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
@@ -188,9 +240,13 @@ mod tests {
     use serde_json::Value;
 
     async fn serve(q: Arc<Queue>) -> String {
+        serve_with(q, Arc::new(Installed::in_memory())).await
+    }
+
+    async fn serve_with(q: Arc<Queue>, installed: Arc<Installed>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router(q)).await });
+        tokio::spawn(async move { axum::serve(listener, router(q, installed)).await });
         format!("http://{addr}")
     }
 
@@ -386,5 +442,41 @@ mod tests {
         let mut again = reqwest::get(format!("{base}/api/events")).await.unwrap();
         let ev = read_events(&mut again, 1).await;
         assert_eq!(ev[0]["jobs"][0]["state"], "transferring");
+    }
+
+    #[tokio::test]
+    async fn installed_state_scan_request_and_events() {
+        let q = Arc::new(Queue::in_memory());
+        let installed = Arc::new(Installed::in_memory());
+        let base = serve_with(q, installed.clone()).await;
+        let client = reqwest::Client::new();
+
+        let s: Value = client
+            .get(format!("{base}/api/installed"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(s["items"], serde_json::json!([]));
+        assert_eq!(s["scanned_at"], Value::Null);
+
+        let r = client
+            .post(format!("{base}/api/installed/scan"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::ACCEPTED);
+
+        let mut resp = reqwest::get(format!("{base}/api/events")).await.unwrap();
+        let ev = read_events(&mut resp, 1).await;
+        assert_eq!(ev[0]["type"], "snapshot");
+        assert_eq!(ev[0]["installed"]["scanning"], false);
+
+        installed.update(|s| s.scanning = true);
+        let ev = read_events(&mut resp, 1).await;
+        assert_eq!(ev[0]["type"], "installed");
+        assert_eq!(ev[0]["installed"]["scanning"], true);
     }
 }

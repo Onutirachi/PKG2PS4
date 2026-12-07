@@ -301,3 +301,10 @@ Obs.: curl no FTP do GoldHEN precisa de `--disable-epsv` e de offset abaixo do S
 - Não sondamos a 9090: não se sabe o que o BinLoader faz com uma conexão que fecha sem bytes, e qualquer
   conexão a ele pode ser tratada como envio de payload.
 - `pkg2ps4 payload send` (sem `--force`) com o 0.2.1 rodando: usou o existente e não enviou nada.
+
+## 14. T042 — varredura do instalado pelo servidor (2026-12-07)
+- `pkg2ps4 serve` com o console no Wi-Fi (.200), fila vazia: a varredura ao abrir terminou em ~4 s com 28
+  itens (inclui o NPXS39041 de sistema, que tem `app.pkg`); `installed.json` com 11,8 KB. `POST
+  /api/installed/scan` devolveu 202 e o SSE mandou o evento `installed` com o resultado novo.
+- Payload 0.2.1 respondeu `/health` logo depois das duas varreduras (mais um caso de FTP com o payload
+  ocioso sem derrubá-lo, como no T024).

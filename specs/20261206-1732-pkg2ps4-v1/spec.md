@@ -148,6 +148,12 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 - 2026-12-06: console fora do ar ao começar um item: volta para a fila e tenta de novo em 30 s. Durante uma
   transferência: tenta recolocar o payload no máximo a cada 30 s e mantém o item como está.
   **Substituída em 2026-12-07 pela política de reenvio (T025), na mini-spec payload-reenvio.**
+- 2026-12-07 (T042): o servidor varre o instalado ao abrir, quando o usuário pede, quando um item da fila
+  conclui e a cada 10 min (falha: tenta de novo em 1 min). Nunca varre com um item ocupando a vez da fila
+  (preparando/enviando/transferindo/instalando): o pedido espera (`waiting_queue`). Motivos: a varredura
+  disputa a rede com a transferência e o efeito do FTP sobre o payload durante instalação não foi
+  descartado (research §10). O último resultado fica em `installed.json` na pasta de dados e já alimenta o
+  aviso "jogo base ausente" ao abrir com o console desligado; um erro mantém os itens da última varredura.
 - 2026-12-07: ligação recomendada para o console de teste: Wi-Fi 5 GHz (24–30 MB/s); o cabo dele fica em
   100 Mbit/s por limitação física (research §11).
 
