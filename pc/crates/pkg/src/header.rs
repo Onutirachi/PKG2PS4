@@ -68,7 +68,10 @@ impl PkgHeader {
             package_size: be_u64(buf, 0x430),
         };
         if header.entry_count > MAX_ENTRIES {
-            return Err(Error::InvalidPkg("quantidade de entradas absurda"));
+            return Err(Error::InvalidPkg((
+                "quantidade de entradas absurda",
+                "absurd number of entries",
+            )));
         }
         Ok(header)
     }
@@ -135,7 +138,10 @@ pub fn read_entry<R: Read + Seek>(
         return Err(Error::Encrypted(entry.id));
     }
     if entry.size > max_len {
-        return Err(Error::InvalidPkg("entrada maior que o esperado"));
+        return Err(Error::InvalidPkg((
+            "entrada maior que o esperado",
+            "entry larger than expected",
+        )));
     }
     let mut buf = vec![0u8; entry.size as usize];
     r.seek(SeekFrom::Start(u64::from(entry.offset)))?;

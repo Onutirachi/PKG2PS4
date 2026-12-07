@@ -16,6 +16,7 @@
 //! usam: instalar um update (que pode trocar o ícone em `appmeta`) muda o carimbo e o ícone é baixado
 //! de novo. Para no meio se a fila começar um item; o que faltou fica para a próxima varredura.
 
+use pkg2ps4_text::{Localized, Text, text};
 use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::net::SocketAddr;
@@ -59,7 +60,7 @@ pub struct InstalledState {
     /// Há varredura pedida esperando a fila liberar a vez.
     pub waiting_queue: bool,
     /// Erro da última tentativa (os itens continuam os da última que deu certo).
-    pub error: Option<String>,
+    pub error: Option<Text>,
     /// Ícones já baixados, pelo caminho no console ([`InstalledItem::icon_path`]).
     pub icons: BTreeMap<String, IconRef>,
 }
@@ -234,7 +235,7 @@ pub trait InstalledSource: Send + Sync + 'static {
     fn scan(
         &self,
         cache: &mut MetaCache,
-    ) -> impl Future<Output = Result<Vec<InstalledItem>, String>> + Send;
+    ) -> impl Future<Output = Result<Vec<InstalledItem>, Text>> + Send;
 
     /// Lê arquivos pequenos do console (ícones), na ordem pedida. Para ao primeiro erro de conexão;
     /// `keep_going` é consultado antes de cada arquivo.
@@ -257,16 +258,29 @@ impl FtpSource {
 }
 
 impl InstalledSource for FtpSource {
-    async fn scan(&self, cache: &mut MetaCache) -> Result<Vec<InstalledItem>, String> {
-        let addr = self
-            .addr()
-            .ok_or("IP do PS4 não configurado: informe em Configurações")?;
-        let mut ftp = FtpClient::connect(addr)
-            .await
-            .map_err(|e| format!("o FTP do GoldHEN não respondeu (porta {FTP_PORT}): {e}"))?;
+    async fn scan(&self, cache: &mut MetaCache) -> Result<Vec<InstalledItem>, Text> {
+        let addr = self.addr().ok_or_else(|| {
+            text!(
+                "IP do PS4 não configurado: informe em Configurações",
+                "PS4 IP address not set: enter it in Settings"
+            )
+        })?;
+        let mut ftp = FtpClient::connect(addr).await.map_err(|e| {
+            text!(
+                "o FTP do GoldHEN não respondeu (porta {FTP_PORT})",
+                "GoldHEN's FTP did not respond (port {FTP_PORT})"
+            )
+            .colon(&e.text())
+        })?;
         let result = pkg2ps4_ps4::installed::scan(&mut ftp, cache).await;
         ftp.quit().await;
-        result.map_err(|e| format!("falha ao ler o console pelo FTP: {e}"))
+        result.map_err(|e| {
+            text!(
+                "falha ao ler o console pelo FTP",
+                "failed to read the console over FTP"
+            )
+            .colon(&e.text())
+        })
     }
 
     async fn fetch(
@@ -473,7 +487,7 @@ mod tests {
     /// Fonte simulada: devolve o que estiver em `next` e conta as varreduras.
     #[derive(Clone)]
     struct Fake {
-        next: Arc<Mutex<Result<Vec<InstalledItem>, String>>>,
+        next: Arc<Mutex<Result<Vec<InstalledItem>, Text>>>,
         scans: Arc<Mutex<Vec<usize>>>,
         /// Arquivos do console (ícones) e os caminhos pedidos.
         files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
@@ -483,7 +497,7 @@ mod tests {
     }
 
     impl InstalledSource for Fake {
-        async fn scan(&self, cache: &mut MetaCache) -> Result<Vec<InstalledItem>, String> {
+        async fn scan(&self, cache: &mut MetaCache) -> Result<Vec<InstalledItem>, Text> {
             self.scans.lock().push(cache.len());
             self.next.lock().clone()
         }
@@ -536,6 +550,7 @@ mod tests {
             title_id: Some("CUSA00001".into()),
             title: "Jogo".into(),
             kind: "update".into(),
+            license: false,
             role: Role::Patch,
             version: None,
             size: 10,
@@ -620,7 +635,7 @@ mod tests {
             },
         );
         wait_for(|| installed.state().scanned_at.is_some()).await;
-        *fake.next.lock() = Err("console fora".into());
+        *fake.next.lock() = Err(Text::same("console fora"));
         wait_for(|| installed.state().error.is_some()).await;
         let s = installed.state();
         assert_eq!(s.items.len(), 1, "mantém o último resultado");
@@ -654,7 +669,7 @@ mod tests {
         let id = patch_job(&q2);
         let reopened = Arc::new(reopened);
         let fake = Fake::returning(vec![item(InstalledKind::Game, "CUSA00001")]);
-        *fake.next.lock() = Err("console fora".into());
+        *fake.next.lock() = Err(Text::same("console fora"));
         spawn(&reopened, &q2, &fake, slow());
         wait_for(|| fake.count() == 1).await;
         assert_eq!(fake.scans.lock()[0], 2);

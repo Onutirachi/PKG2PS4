@@ -10,6 +10,7 @@
 //! quando uma página se conecta (se a última varredura tiver mais de [`PAGE_STALE_AFTER`]).
 //! Não há varredura periódica: ela acordaria HDs externos parados à toa.
 
+use pkg2ps4_text::{Localized, Text, text};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -26,7 +27,8 @@ use crate::icons;
 use crate::jobs::{Role, clean_title, now_secs};
 
 /// 2: itens ganharam `addcont` (cache da versão 1 é relido).
-const STATE_VERSION: u32 = 2;
+/// 3: mensagens em duas línguas e campo `license` (T056).
+const STATE_VERSION: u32 = 3;
 /// Uma página que se conecta só dispara varredura se a última for mais velha que isto.
 pub const PAGE_STALE_AFTER: Duration = Duration::from_secs(30);
 /// Intervalo mínimo entre duas publicações do progresso da varredura.
@@ -48,8 +50,11 @@ pub struct LibraryItem {
     pub content_id: Option<String>,
     pub title_id: Option<String>,
     pub title: Option<String>,
-    /// Tipo para mostrar ("Jogo", "Atualização", "DLC"…).
+    /// Tipo para mostrar ("Jogo", "Atualização", "DLC"…), em português (CLI).
     pub kind: Option<String>,
+    /// DLC só de licença (ainda não instalável, T035).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub license: bool,
     pub role: Role,
     /// APP_VER (jogo/update) ou VERSION (DLC).
     pub version: Option<String>,
@@ -58,7 +63,7 @@ pub struct LibraryItem {
     /// Nome do ícone (servido em `/api/library/icons/<nome>.png`).
     pub icon: Option<String>,
     /// Arquivo que não pôde ser lido (o item aparece com o erro).
-    pub error: Option<String>,
+    pub error: Option<Text>,
     /// Jogo/atualização: Title IDs de outras edições cujas DLCs ele aceita (PARAM.SFO
     /// `SERVICE_ID_ADDCONT_ADD_*`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -71,7 +76,7 @@ pub struct FolderState {
     pub path: PathBuf,
     /// PKGs encontrados; `None` = ainda não varrida.
     pub count: Option<usize>,
-    pub error: Option<String>,
+    pub error: Option<Text>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -106,16 +111,51 @@ pub struct ScanStats {
     pub elapsed: Duration,
 }
 
+/// `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
 pub enum LibraryError {
-    #[error("pasta não encontrada")]
     FolderNotFound,
-    #[error("esta pasta já está na biblioteca")]
     AlreadyAdded,
-    #[error("esta pasta não está na biblioteca")]
     NotInLibrary,
-    #[error("caminho inválido: {0}")]
-    InvalidPath(String),
+    InvalidPath(Text),
+}
+
+impl Localized for LibraryError {
+    fn text(&self) -> Text {
+        match self {
+            Self::FolderNotFound => folder_not_found(),
+            Self::AlreadyAdded => text!(
+                "esta pasta já está na biblioteca",
+                "this folder is already in the library"
+            ),
+            Self::NotInLibrary => text!(
+                "esta pasta não está na biblioteca",
+                "this folder is not in the library"
+            ),
+            Self::InvalidPath(e) => text!("caminho inválido", "invalid path").colon(e),
+        }
+    }
+}
+
+impl std::fmt::Display for LibraryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text().pt)
+    }
+}
+
+fn folder_not_found() -> Text {
+    text!("pasta não encontrada", "folder not found")
+}
+
+pub(crate) fn file_not_found() -> Text {
+    text!("arquivo não encontrado", "file not found")
+}
+
+pub(crate) fn secondary_part() -> Text {
+    text!(
+        "é uma parte de um PKG dividido; adicione a primeira parte",
+        "this is one part of a split PKG; add the first part"
+    )
 }
 
 /// Data e tamanho de uma parte, para saber se o arquivo mudou.
@@ -179,7 +219,7 @@ pub struct AddFiles {
 #[derive(Debug, Serialize)]
 pub struct PathError {
     pub path: PathBuf,
-    pub error: String,
+    pub error: Text,
 }
 
 /// Biblioteca compartilhada entre a varredura, a API e os eventos.
@@ -354,7 +394,7 @@ impl Library {
         let mut out = AddFiles::default();
         for p in paths {
             let checked = absolute(p)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.text())
                 .and_then(|path| check_pkg_file(&path).map(|()| path));
             match checked {
                 Ok(path) => {
@@ -431,9 +471,9 @@ impl Library {
                 }
                 Err(e) => {
                     let msg = if e.kind() == ErrorKind::NotFound {
-                        "pasta não encontrada".to_owned()
+                        folder_not_found()
                     } else {
-                        e.to_string()
+                        pkg2ps4_text::io(&e)
                     };
                     folder_results.push((folder.clone(), None, Some(msg)));
                 }
@@ -482,7 +522,7 @@ impl Library {
 
         let mut items: Vec<LibraryItem> = fresh.values().map(|e| e.item.clone()).collect();
         items.extend(missing_files.iter().map(|p| {
-            let mut item = error_item(p, None, "arquivo não encontrado".into());
+            let mut item = error_item(p, None, file_not_found());
             item.parts = 0;
             item
         }));
@@ -565,9 +605,9 @@ pub async fn run_library(library: Arc<Library>) {
 
 fn absolute(path: &Path) -> Result<PathBuf, LibraryError> {
     if path.as_os_str().is_empty() {
-        return Err(LibraryError::InvalidPath("vazio".into()));
+        return Err(LibraryError::InvalidPath(text!("vazio", "empty")));
     }
-    std::path::absolute(path).map_err(|e| LibraryError::InvalidPath(e.to_string()))
+    std::path::absolute(path).map_err(|e| LibraryError::InvalidPath(pkg2ps4_text::io(&e)))
 }
 
 fn is_pkg_name(path: &Path) -> bool {
@@ -576,15 +616,15 @@ fn is_pkg_name(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("pkg"))
 }
 
-fn check_pkg_file(path: &Path) -> Result<(), String> {
+fn check_pkg_file(path: &Path) -> Result<(), Text> {
     if !path.is_file() {
-        return Err("arquivo não encontrado".into());
+        return Err(file_not_found());
     }
     if !is_pkg_name(path) {
-        return Err("não é um arquivo .pkg".into());
+        return Err(text!("não é um arquivo .pkg", "not a .pkg file"));
     }
     if is_secondary_part(path) {
-        return Err("é uma parte de um PKG dividido; adicione a primeira parte".into());
+        return Err(secondary_part());
     }
     Ok(())
 }
@@ -619,7 +659,7 @@ fn item_id(path: &Path) -> String {
     icons::short_hash(path.to_string_lossy().as_bytes())
 }
 
-fn error_item(path: &Path, stamp: Option<&Stamp>, error: String) -> LibraryItem {
+fn error_item(path: &Path, stamp: Option<&Stamp>, error: Text) -> LibraryItem {
     LibraryItem {
         id: item_id(path),
         path: path.to_owned(),
@@ -630,6 +670,7 @@ fn error_item(path: &Path, stamp: Option<&Stamp>, error: String) -> LibraryItem 
         title_id: None,
         title: None,
         kind: None,
+        license: false,
         role: Role::Other,
         version: None,
         required_firmware: None,
@@ -665,6 +706,7 @@ fn read_entry(path: &Path, icons: &Path) -> CacheEntry {
                     title_id: info.title_id().map(str::to_owned),
                     title: info.title(None).and_then(clean_title),
                     kind: Some(info.kind.label().to_owned()),
+                    license: info.kind == pkg2ps4_pkg::PkgKind::DlcLicense,
                     role: Role::from_kind(info.kind),
                     version: info.version().map(str::to_owned),
                     required_firmware: info.required_firmware(),
@@ -688,7 +730,7 @@ fn read_entry(path: &Path, icons: &Path) -> CacheEntry {
                 _ => Vec::new(),
             };
             CacheEntry {
-                item: error_item(path, first.as_ref(), e.to_string()),
+                item: error_item(path, first.as_ref(), e.text()),
                 stamps,
             }
         }
@@ -877,7 +919,7 @@ mod tests {
         let s = lib.state();
         assert_eq!(s.items.len(), 2);
         let missing = s.items.iter().find(|i| i.path == b).unwrap();
-        assert_eq!(missing.error.as_deref(), Some("arquivo não encontrado"));
+        assert_eq!(missing.error, Some(file_not_found()));
         assert_eq!(lib.remove_files(&[b]), 1);
         lib.scan_blocking();
         assert_eq!(lib.state().items.len(), 1);
@@ -919,7 +961,10 @@ mod tests {
         assert_eq!(split.size, total);
         assert_eq!(split.title.as_deref(), Some("Dividido"));
         let bad = s.items.iter().find(|i| i.error.is_some()).unwrap();
-        assert_eq!(bad.error.as_deref(), Some("não é um PKG do PS4"));
+        assert_eq!(
+            bad.error,
+            Some(text!("não é um PKG do PS4", "not a PS4 PKG"))
+        );
         assert_eq!(bad.role, Role::Other);
     }
 
@@ -938,7 +983,7 @@ mod tests {
         std::fs::remove_dir_all(&gone).unwrap();
         lib.scan_blocking();
         let s = lib.state();
-        assert_eq!(s.folders[0].error.as_deref(), Some("pasta não encontrada"));
+        assert_eq!(s.folders[0].error, Some(folder_not_found()));
         assert!(s.items.is_empty());
         assert!(lib.icon_path(&icon).is_none());
         assert!(matches!(

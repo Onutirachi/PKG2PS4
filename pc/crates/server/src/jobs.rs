@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
+use pkg2ps4_text::{Localized, Text, text};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, broadcast};
 
@@ -136,8 +137,11 @@ pub struct Job {
     #[serde(default)]
     pub title_id: Option<String>,
     pub title: String,
-    /// Tipo para exibição (jogo, update, DLC…).
+    /// Tipo para exibição (jogo, update, DLC…), em português (CLI).
     pub kind: String,
+    /// DLC só de licença (ainda não instalável, T035).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub license: bool,
     /// Papel para ordenar (base → patch → DLC).
     #[serde(default)]
     pub role: Role,
@@ -148,9 +152,9 @@ pub struct Job {
     pub version: Option<String>,
     pub size: u64,
     pub state: JobState,
-    /// Etapa atual em texto para o usuário.
+    /// Etapa atual em texto para o usuário (vazia = nenhuma).
     #[serde(default)]
-    pub step: String,
+    pub step: Text,
     #[serde(default)]
     pub request: Option<UserRequest>,
     #[serde(default)]
@@ -160,7 +164,7 @@ pub struct Job {
     #[serde(default)]
     pub progress: Progress,
     #[serde(default)]
-    pub error: Option<String>,
+    pub error: Option<Text>,
     #[serde(default)]
     pub error_code: Option<u32>,
     pub created_at: u64,
@@ -177,6 +181,7 @@ pub struct NewJob {
     pub title_id: Option<String>,
     pub title: String,
     pub kind: String,
+    pub license: bool,
     pub role: Role,
     pub version: Option<String>,
     pub size: u64,
@@ -196,6 +201,7 @@ impl NewJob {
             title_id: info.title_id().map(str::to_owned),
             title,
             kind: info.kind.label().to_owned(),
+            license: info.kind == pkg2ps4_pkg::PkgKind::DlcLicense,
             role: Role::from_kind(info.kind),
             version: info.version().map(str::to_owned),
             size: file.total_size(),
@@ -219,14 +225,31 @@ pub enum Event {
     },
 }
 
+/// Pedido que a fila recusa. `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
 pub enum QueueError {
-    #[error("item não encontrado na fila")]
     NotFound,
-    #[error("este arquivo já está na fila")]
     AlreadyQueued,
-    #[error("{0}")]
-    Invalid(&'static str),
+    Invalid(Text),
+}
+
+impl Localized for QueueError {
+    fn text(&self) -> Text {
+        match self {
+            Self::NotFound => text!("item não encontrado", "item not found"),
+            Self::AlreadyQueued => text!(
+                "este arquivo já está indo para o PS4",
+                "this file is already on its way to the PS4"
+            ),
+            Self::Invalid(t) => t.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for QueueError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text().pt)
+    }
 }
 
 /// O que [`Queue::enqueue`] fez com o arquivo.
@@ -371,7 +394,7 @@ impl Queue {
         for job in &mut jobs {
             if matches!(job.state, JobState::Preparing | JobState::Sending) {
                 job.state = JobState::Queued;
-                job.step = "retomado após reiniciar".into();
+                job.step = text!("retomado após reiniciar", "resumed after a restart");
             }
         }
         Ok(Self::with_jobs(Some(path.to_owned()), jobs))
@@ -435,12 +458,13 @@ impl Queue {
                 title_id: new.title_id,
                 title: new.title,
                 kind: new.kind,
+                license: new.license,
                 role: new.role,
                 base_missing: false,
                 version: new.version,
                 size: new.size,
                 state: JobState::Queued,
-                step: String::new(),
+                step: Text::default(),
                 request: None,
                 task_id: None,
                 file_token: uuid::Uuid::new_v4().simple().to_string(),
@@ -534,22 +558,31 @@ impl Queue {
                 .find(|j| j.id == id)
                 .ok_or(QueueError::NotFound)?;
             match (req, job.state) {
-                (_, s) if s.is_final() => return Err(QueueError::Invalid("o item já terminou")),
+                (_, s) if s.is_final() => {
+                    return Err(QueueError::Invalid(text!(
+                        "o item já terminou",
+                        "the item has already finished"
+                    )));
+                }
                 (UserRequest::Cancel, JobState::Queued) => {
                     job.state = JobState::Cancelled;
-                    job.step = String::new();
+                    job.step = Text::default();
                     job.finished_at = Some(now_secs());
                 }
                 (UserRequest::Cancel, _) => job.request = Some(req),
                 (UserRequest::Pause, JobState::Transferring) => job.request = Some(req),
                 (UserRequest::Pause, _) => {
-                    return Err(QueueError::Invalid(
+                    return Err(QueueError::Invalid(text!(
                         "só dá para pausar durante a transferência",
-                    ));
+                        "it can only be paused while transferring"
+                    )));
                 }
                 (UserRequest::Resume, JobState::Paused) => job.request = Some(req),
                 (UserRequest::Resume, _) => {
-                    return Err(QueueError::Invalid("o item não está pausado"));
+                    return Err(QueueError::Invalid(text!(
+                        "o item não está pausado",
+                        "the item is not paused"
+                    )));
                 }
             }
             job.updated_at = now_secs();
@@ -579,9 +612,10 @@ impl Queue {
                 .ok_or(QueueError::NotFound)?;
             let old = &inner.jobs[pos];
             if !matches!(old.state, JobState::Failed | JobState::Cancelled) {
-                return Err(QueueError::Invalid(
+                return Err(QueueError::Invalid(text!(
                     "só dá para tentar de novo um item que falhou ou foi cancelado",
-                ));
+                    "only a failed or cancelled item can be tried again"
+                )));
             }
             if inner
                 .jobs
@@ -592,7 +626,7 @@ impl Queue {
             }
             let mut job = inner.jobs.remove(pos);
             job.state = JobState::Queued;
-            job.step = String::new();
+            job.step = Text::default();
             job.request = None;
             job.task_id = None;
             job.file_token = uuid::Uuid::new_v4().simple().to_string();
@@ -607,8 +641,7 @@ impl Queue {
             let mut changed = inner.refresh_base_missing();
             let job = inner.jobs[new_pos].clone();
             changed.retain(|j| j.id != job.id);
-            let order =
-                (new_pos != pos).then(|| inner.jobs.iter().map(|j| j.id.clone()).collect());
+            let order = (new_pos != pos).then(|| inner.jobs.iter().map(|j| j.id.clone()).collect());
             (job, order, changed)
         };
         self.emit(Event::Job {
@@ -634,9 +667,10 @@ impl Queue {
                 .ok_or(QueueError::NotFound)?;
             let state = inner.jobs[pos].state;
             if !(state.is_final() || state == JobState::Queued) {
-                return Err(QueueError::Invalid(
+                return Err(QueueError::Invalid(text!(
                     "cancele o item antes de tirá-lo da lista",
-                ));
+                    "cancel the item before removing it from the list"
+                )));
             }
             inner.jobs.remove(pos);
             inner.dirty = true;
@@ -758,7 +792,7 @@ impl Queue {
             "title": job.title,
             "path": job.path,
             "task_id": job.task_id,
-            "error": job.error,
+            "error": job.error.as_ref().map(|e| &e.pt),
             "error_code": job.error_code.map(|c| format!("0x{c:08x}")),
         });
         let result = (|| {
@@ -794,6 +828,7 @@ mod tests {
             title_id: Some("CUSA00001".into()),
             title: name.into(),
             kind: "jogo".into(),
+            license: false,
             role: Role::Other,
             version: Some("01.00".into()),
             size: 1000,
@@ -944,7 +979,7 @@ mod tests {
         // Falhou: o mesmo item volta, sem item novo.
         q.update(&a.id, Save::Now, |j| {
             j.state = JobState::Failed;
-            j.error = Some("x".into());
+            j.error = Some(Text::same("x"));
         });
         match q.enqueue(new_job("a")).unwrap() {
             Enqueued::Retried(j) => {
@@ -1014,7 +1049,7 @@ mod tests {
         });
         q.update(&base.id, Save::Now, |j| {
             j.state = JobState::Failed;
-            j.error = Some("erro".into());
+            j.error = Some(Text::same("erro"));
             j.error_code = Some(0x8099_0015);
         });
         assert!(missing(&q, "patch"));
@@ -1112,7 +1147,7 @@ mod tests {
                 .update(&a.id, Save::Now, |j| {
                     j.state = JobState::Failed;
                     j.task_id = Some(103);
-                    j.error = Some(msg.into());
+                    j.error = Some(Text::same(msg));
                     j.error_code = Some(0x8099_0004);
                 })
                 .unwrap();

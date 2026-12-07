@@ -251,6 +251,7 @@ mod tests {
             title_id: Some(title_id.to_owned()),
             title: Some("Jogo".to_owned()),
             kind: None,
+            license: false,
             role,
             version: Some(version.to_owned()),
             required_firmware: None,
@@ -403,7 +404,7 @@ mod tests {
     #[test]
     fn no_scan_unknown_or_unreadable_get_no_badge() {
         let mut broken = lib("broken", Role::Base, A, A_CID, "01.00");
-        broken.error = Some("ilegível".to_owned());
+        broken.error = Some(pkg2ps4_text::Text::same("ilegível"));
         let library = vec![
             lib("game", Role::Base, A, A_CID, "01.00"),
             lib("other", Role::Other, A, A_CID, "01.00"),
@@ -433,6 +434,7 @@ mod tests {
             title_id: item.title_id.clone(),
             title: "Jogo".to_owned(),
             kind: "x".to_owned(),
+            license: false,
             role: item.role,
             version: item.version.clone(),
             size: 1,

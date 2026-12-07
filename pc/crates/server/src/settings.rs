@@ -12,6 +12,7 @@
 //! Não toca no BinLoader (research §13): o payload é enviado sozinho quando uma instalação começa e
 //! nenhum responde (T025).
 
+use pkg2ps4_text::{Localized, Text, text};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -66,7 +67,10 @@ impl Settings {
             Ok(data) => match serde_json::from_slice::<StateFile>(&data) {
                 Ok(f) => f.state,
                 Err(e) => {
-                    tracing::warn!("{} ilegível ({e}); começando sem configurações", path.display());
+                    tracing::warn!(
+                        "{} ilegível ({e}); começando sem configurações",
+                        path.display()
+                    );
                     SettingsState::default()
                 }
             },
@@ -154,18 +158,31 @@ fn lan_url(ps4: Option<IpAddr>, port: u16) -> Option<String> {
 }
 
 /// Valida o IP digitado: IPv4 de um aparelho (não 0.0.0.0, broadcast nem multicast).
-pub fn parse_ps4_ip(text: &str) -> Result<IpAddr, String> {
+pub fn parse_ps4_ip(text: &str) -> Result<IpAddr, Text> {
     let text = text.trim();
     if text.is_empty() {
-        return Err("informe o IP do PS4 (ex.: 192.168.0.200)".into());
+        return Err(ask_ip());
     }
-    let ip: Ipv4Addr = text
-        .parse()
-        .map_err(|_| format!("\"{text}\" não é um IP válido (ex.: 192.168.0.200)"))?;
+    let ip: Ipv4Addr = text.parse().map_err(|_| {
+        text!(
+            "\"{text}\" não é um IP válido (ex.: 192.168.0.200)",
+            "\"{text}\" is not a valid IP address (e.g. 192.168.0.200)"
+        )
+    })?;
     if ip.is_unspecified() || ip.is_broadcast() || ip.is_multicast() {
-        return Err(format!("{ip} não é o IP de um aparelho"));
+        return Err(text!(
+            "{ip} não é o IP de um aparelho",
+            "{ip} is not the address of a device"
+        ));
     }
     Ok(IpAddr::V4(ip))
+}
+
+fn ask_ip() -> Text {
+    text!(
+        "informe o IP do PS4 (ex.: 192.168.0.200)",
+        "enter the PS4's IP address (e.g. 192.168.0.200)"
+    )
 }
 
 // ---------- acesso pela rede ----------
@@ -191,11 +208,18 @@ const BLOCKED_PAGE: &str = "<!doctype html><html lang=\"pt-BR\"><meta charset=\"
 <body style=\"font-family:system-ui,sans-serif;background:#0b1020;color:#e8ecf5;padding:2em;line-height:1.5\">\
 <h1 style=\"font-size:1.3em\">PKG2PS4: acesso pela rede desligado</h1>\
 <p>Para abrir a interface deste aparelho, ligue <b>Acesso pela rede</b> em Configurações, no PC onde o \
-PKG2PS4 está rodando.</p></body></html>";
+PKG2PS4 está rodando.</p>\
+<h1 style=\"font-size:1.3em;margin-top:2em\" lang=\"en\">PKG2PS4: network access is off</h1>\
+<p lang=\"en\">To open the page from this device, turn on <b>Network access</b> in Settings, on the PC \
+where PKG2PS4 is running.</p></body></html>";
 
 /// Filtro da interface e da API. Sem endereço do cliente (testes que não usam `ConnectInfo`), conta
 /// como local.
-pub async fn guard(State(settings): State<Arc<Settings>>, mut req: Request, next: Next) -> Response {
+pub async fn guard(
+    State(settings): State<Arc<Settings>>,
+    mut req: Request,
+    next: Next,
+) -> Response {
     let peer = req
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -206,7 +230,9 @@ pub async fn guard(State(settings): State<Arc<Settings>>, mut req: Request, next
         return if api {
             (
                 StatusCode::FORBIDDEN,
-                Json(serde_json::json!({ "error": "acesso pela rede desligado" })),
+                Json(serde_json::json!({
+                    "error": text!("acesso pela rede desligado", "network access is off")
+                })),
             )
                 .into_response()
         } else {
@@ -239,14 +265,11 @@ pub enum Status {
 #[derive(Debug, Clone, Serialize)]
 pub struct Check {
     pub status: Status,
-    pub text: String,
+    pub text: Text,
 }
 
-fn check(status: Status, text: impl Into<String>) -> Check {
-    Check {
-        status,
-        text: text.into(),
-    }
+fn check(status: Status, text: Text) -> Check {
+    Check { status, text }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -260,7 +283,7 @@ pub struct TestReport {
 
 /// Testa o console em `ip`. `ftp_skip` explica por que o FTP não deve ser tocado agora (fila
 /// transferindo, varredura usando a única sessão do FTP).
-pub async fn test_connection(ip: IpAddr, ftp_skip: Option<String>) -> TestReport {
+pub async fn test_connection(ip: IpAddr, ftp_skip: Option<Text>) -> TestReport {
     let ftp = async {
         if let Some(why) = ftp_skip {
             return check(Status::Skip, why);
@@ -271,19 +294,38 @@ pub async fn test_connection(ip: IpAddr, ftp_skip: Option<String>) -> TestReport
                 c.quit().await;
                 check(
                     Status::Ok,
-                    format!("FTP do GoldHEN respondendo (porta {FTP_PORT})"),
+                    text!(
+                        "FTP do GoldHEN respondendo (porta {FTP_PORT})",
+                        "GoldHEN's FTP responding (port {FTP_PORT})"
+                    ),
                 )
             }
-            Ok(Err(e)) => check(
-                Status::Fail,
-                format!(
-                    "FTP do GoldHEN não respondeu (porta {FTP_PORT}): {e}. Sem ele, a aba No PS4 e os \
-                     selos não atualizam; confira se o servidor FTP está ligado no GoldHEN"
-                ),
-            ),
+            Ok(Err(e)) => {
+                let e = e.text();
+                check(
+                    Status::Fail,
+                    Text::new(
+                        format!(
+                            "FTP do GoldHEN não respondeu (porta {FTP_PORT}): {}. Sem ele, a aba \
+                             No PS4 e os selos não atualizam; confira se o servidor FTP está \
+                             ligado no GoldHEN",
+                            e.pt
+                        ),
+                        format!(
+                            "GoldHEN's FTP did not respond (port {FTP_PORT}): {}. Without it, the \
+                             On PS4 tab and the badges do not update; check that the FTP server \
+                             is turned on in GoldHEN",
+                            e.en
+                        ),
+                    ),
+                )
+            }
             Err(_) => check(
                 Status::Fail,
-                format!("FTP do GoldHEN não respondeu (porta {FTP_PORT}): tempo esgotado"),
+                text!(
+                    "FTP do GoldHEN não respondeu (porta {FTP_PORT}): tempo esgotado",
+                    "GoldHEN's FTP did not respond (port {FTP_PORT}): timed out"
+                ),
             ),
         }
     };
@@ -291,40 +333,76 @@ pub async fn test_connection(ip: IpAddr, ftp_skip: Option<String>) -> TestReport
         let wanted = pkg2ps4_ps4::binloader::PAYLOAD_VERSION.trim();
         let found = PayloadClient::discover(ip).await;
         if !found.is_empty() {
-            let mut text = found
-                .iter()
-                .map(|(c, h)| {
-                    let port = c.base().rsplit(':').next().unwrap_or("?");
-                    format!("payload {} rodando na porta {port}", h.version)
-                })
-                .collect::<Vec<_>>()
-                .join("; ");
+            let running = |pt: bool| {
+                found
+                    .iter()
+                    .map(|(c, h)| {
+                        let port = c.base().rsplit(':').next().unwrap_or("?");
+                        let v = &h.version;
+                        if pt {
+                            format!("payload {v} rodando na porta {port}")
+                        } else {
+                            format!("payload {v} running on port {port}")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            };
+            let mut text = Text::new(running(true), running(false));
             let status = if found.iter().any(|(_, h)| h.version == wanted) {
                 Status::Ok
             } else {
-                text.push_str(&format!(
-                    " (este programa traz o {wanted}; o que está rodando será usado. Para trocar: \
-                     pkg2ps4 payload send --force)"
-                ));
+                text = text.then(
+                    "",
+                    &text!(
+                        " (este programa traz o {wanted}; o que está rodando será usado. Para \
+                         trocar: pkg2ps4 payload send --force)",
+                        " (this program carries {wanted}; the running one will be used. To \
+                         switch: pkg2ps4 payload send --force)"
+                    ),
+                );
                 Status::Warn
             };
-            return (check(Status::Ok, "console respondendo"), check(status, text));
+            return (
+                check(
+                    Status::Ok,
+                    text!("console respondendo", "console responding"),
+                ),
+                check(status, text),
+            );
         }
         match probe_host(ip).await {
             Host::Up => (
-                check(Status::Ok, "console na rede"),
+                check(
+                    Status::Ok,
+                    text!("console na rede", "console on the network"),
+                ),
                 check(
                     Status::Warn,
-                    "payload ainda não está rodando; ele é enviado sozinho ao GoldHEN quando uma \
-                     instalação começar",
+                    text!(
+                        "payload ainda não está rodando; ele é enviado sozinho ao GoldHEN quando \
+                         uma instalação começar",
+                        "payload not running yet; it is sent to GoldHEN automatically when an \
+                         install starts"
+                    ),
                 ),
             ),
             Host::Down => (
                 check(
                     Status::Fail,
-                    "o console não responde: desligado, em repouso, em outra rede ou IP errado",
+                    text!(
+                        "o console não responde: desligado, em repouso, em outra rede ou IP errado",
+                        "the console does not respond: off, in rest mode, on another network or \
+                         wrong IP address"
+                    ),
                 ),
-                check(Status::Skip, "não testado (console fora da rede)"),
+                check(
+                    Status::Skip,
+                    text!(
+                        "não testado (console fora da rede)",
+                        "not tested (console not on the network)"
+                    ),
+                ),
             ),
         }
     };
@@ -354,7 +432,7 @@ pub(crate) struct SettingsChange {
 pub(crate) fn apply(
     s: &Settings,
     change: SettingsChange,
-) -> Result<(SettingsView, bool), (StatusCode, String)> {
+) -> Result<(SettingsView, bool), (StatusCode, Text)> {
     let ip = change
         .ps4_ip
         .as_deref()
@@ -379,13 +457,12 @@ pub(crate) struct TestRequest {
     ps4_ip: Option<String>,
 }
 
-pub(crate) fn test_target(s: &Settings, req: &TestRequest) -> Result<IpAddr, (StatusCode, String)> {
+pub(crate) fn test_target(s: &Settings, req: &TestRequest) -> Result<IpAddr, (StatusCode, Text)> {
     match req.ps4_ip.as_deref().filter(|t| !t.trim().is_empty()) {
         Some(t) => parse_ps4_ip(t).map_err(|e| (StatusCode::BAD_REQUEST, e)),
-        None => s.ps4_ip().ok_or((
-            StatusCode::BAD_REQUEST,
-            "informe o IP do PS4 (ex.: 192.168.0.200)".into(),
-        )),
+        None => s
+            .ps4_ip()
+            .ok_or_else(|| (StatusCode::BAD_REQUEST, ask_ip())),
     }
 }
 
@@ -433,7 +510,10 @@ mod tests {
         assert!(again.state().remote_access);
 
         std::fs::write(&path, b"{lixo").unwrap();
-        assert_eq!(Settings::open(&path, 12870).state(), SettingsState::default());
+        assert_eq!(
+            Settings::open(&path, 12870).state(),
+            SettingsState::default()
+        );
     }
 
     #[test]

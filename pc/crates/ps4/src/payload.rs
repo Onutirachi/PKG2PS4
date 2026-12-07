@@ -6,19 +6,66 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::errors::describe_console_error;
+use pkg2ps4_text::{Localized, Text, text};
+
+use crate::errors::{describe_console_error, describe_payload_message};
 use crate::{PAYLOAD_PORT, PAYLOAD_PORTS};
 
+/// Erro ao falar com o payload. `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("payload não respondeu: {0}")]
     Http(#[from] reqwest::Error),
-    #[error("a porta respondeu, mas não é o payload do PKG2PS4")]
     NotOurs,
-    #[error("{message} (0x{code:08X}: {})", describe_console_error(*.code))]
-    Console { code: u32, message: String },
-    #[error("resposta inesperada do payload: {0}")]
+    /// `message` vem do payload, em português ([`describe_payload_message`]).
+    Console {
+        code: u32,
+        message: String,
+    },
     Protocol(String),
+}
+
+impl Localized for Error {
+    fn text(&self) -> Text {
+        match self {
+            Self::Http(e) => {
+                text!("payload não respondeu", "payload did not respond").colon(&http_text(e))
+            }
+            Self::NotOurs => text!(
+                "a porta respondeu, mas não é o payload do PKG2PS4",
+                "the port answered, but it is not the PKG2PS4 payload"
+            ),
+            Self::Console { code, message } => {
+                let what = describe_console_error(*code);
+                describe_payload_message(message)
+                    .then(&format!(" (0x{code:08X}: "), &what.map(|s| format!("{s})")))
+            }
+            Self::Protocol(m) => text!(
+                "resposta inesperada do payload",
+                "unexpected reply from the payload"
+            )
+            .colon(&describe_payload_message(m)),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Http(e) => write!(f, "payload não respondeu: {e}"),
+            _ => f.write_str(&self.text().pt),
+        }
+    }
+}
+
+/// Erro de HTTP nas duas línguas: os casos comuns com frase própria, o resto com o texto do reqwest.
+pub(crate) fn http_text(e: &reqwest::Error) -> Text {
+    if e.is_timeout() {
+        text!("tempo esgotado", "timed out")
+    } else if e.is_connect() {
+        text!("sem conexão", "could not connect")
+    } else {
+        Text::same(e.to_string())
+    }
 }
 
 impl Error {

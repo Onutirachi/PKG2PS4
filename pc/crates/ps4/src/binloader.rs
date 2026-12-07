@@ -3,6 +3,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
+use pkg2ps4_text::{Localized, Text, text};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
@@ -16,22 +17,47 @@ const PAYLOAD_SHA256: &str = include_str!("../payload/pkg2ps4-payload.bin.sha256
 /// Versão do payload embutido.
 pub const PAYLOAD_VERSION: &str = include_str!("../payload/VERSION");
 
+/// Erro ao enviar o payload. `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("o payload embutido não confere com o hash registrado")]
     PayloadHash,
-    #[error("BinLoader não respondeu em {ip} (portas {ports:?}): {last}")]
     Unreachable {
         ip: IpAddr,
         ports: Vec<u16>,
-        last: String,
+        last: Text,
     },
-    #[error("BinLoader na porta {port} aceitou a conexão, mas o envio falhou: {source}")]
     SendFailed {
         port: u16,
         #[source]
         source: std::io::Error,
     },
+}
+
+impl Localized for Error {
+    fn text(&self) -> Text {
+        match self {
+            Self::PayloadHash => text!(
+                "o payload embutido não confere com o hash registrado",
+                "the embedded payload does not match the recorded hash"
+            ),
+            Self::Unreachable { ip, ports, last } => text!(
+                "BinLoader não respondeu em {ip} (portas {ports:?})",
+                "BinLoader did not respond at {ip} (ports {ports:?})"
+            )
+            .colon(last),
+            Self::SendFailed { port, source } => text!(
+                "BinLoader na porta {port} aceitou a conexão, mas o envio falhou",
+                "BinLoader on port {port} accepted the connection, but sending failed"
+            )
+            .colon(&pkg2ps4_text::io(source)),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text().pt)
+    }
 }
 
 /// Confere o payload embutido com o hash gravado ao compilar.
@@ -54,17 +80,17 @@ pub async fn send(
     payload: &[u8],
     connect_timeout: Duration,
 ) -> Result<u16, Error> {
-    let mut last = String::from("nenhuma porta tentada");
+    let mut last = text!("nenhuma porta tentada", "no port tried");
     for &port in ports {
         let addr = SocketAddr::new(ip, port);
         let stream = match tokio::time::timeout(connect_timeout, TcpStream::connect(addr)).await {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => {
-                last = format!("{port}: {e}");
+                last = Text::same(format!("{port}: ")).then("", &pkg2ps4_text::io(&e));
                 continue;
             }
             Err(_) => {
-                last = format!("{port}: tempo esgotado");
+                last = text!("{port}: tempo esgotado", "{port}: timed out");
                 continue;
             }
         };

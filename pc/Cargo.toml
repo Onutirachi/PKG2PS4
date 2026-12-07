@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["app", "crates/pkg", "crates/ps4", "crates/server"]
+members = ["app", "crates/pkg", "crates/ps4", "crates/server", "crates/text"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ license = "MIT"
 pkg2ps4-pkg = { path = "crates/pkg" }
 pkg2ps4-ps4 = { path = "crates/ps4" }
 pkg2ps4-server = { path = "crates/server" }
+pkg2ps4-text = { path = "crates/text" }
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 thiserror = "2.0.21"

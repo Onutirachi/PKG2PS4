@@ -9,6 +9,7 @@ use std::io::Cursor;
 
 use pkg2ps4_pkg::header::{self, ENTRY_LEN, HEADER_READ_LEN, PkgHeader};
 use pkg2ps4_pkg::{MAX_SFO_LEN, ParamSfo, PkgInfo, PkgKind};
+use pkg2ps4_text::{Localized, Text, text};
 use serde::{Deserialize, Serialize};
 
 use crate::ftp::{self, DirEntry, FtpClient};
@@ -55,7 +56,7 @@ pub struct InstalledItem {
     /// Caminho no console do icon0.png, se houver.
     pub icon_path: Option<String>,
     /// Problema ao ler os metadados (o item aparece mesmo assim).
-    pub error: Option<String>,
+    pub error: Option<Text>,
     /// Jogo: Title IDs de outras edições cujas DLCs ele aceita (PARAM.SFO
     /// `SERVICE_ID_ADDCONT_ADD_*`). `None` = ainda não lido (estado salvo por versão antiga).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,12 +76,31 @@ pub struct PkgMeta {
 /// Metadados já lidos, por caminho e tamanho, para uma nova varredura não reler tudo.
 pub type MetaCache = HashMap<String, (u64, PkgMeta)>;
 
+/// Erro ao ler um PKG instalado. `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error(transparent)]
     Ftp(#[from] ftp::Error),
-    #[error("PKG instalado ilegível: {0}")]
     Pkg(#[from] pkg2ps4_pkg::Error),
+}
+
+impl Localized for Error {
+    fn text(&self) -> Text {
+        match self {
+            Self::Ftp(e) => e.text(),
+            Self::Pkg(e) => {
+                text!("PKG instalado ilegível", "unreadable installed PKG").colon(&e.text())
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ftp(e) => e.fmt(f),
+            Self::Pkg(e) => write!(f, "PKG instalado ilegível: {e}"),
+        }
+    }
 }
 
 /// Lê cabeçalho e PARAM.SFO de um .pkg no console.
@@ -234,7 +254,7 @@ pub async fn scan(
                 }
                 // Conexão caiu: não adianta seguir.
                 Err(Error::Ftp(e)) if !matches!(e, ftp::Error::Reply { .. }) => return Err(e),
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(e.text()),
             },
         };
         let (content_id, title, version, addcont, error) = match meta {

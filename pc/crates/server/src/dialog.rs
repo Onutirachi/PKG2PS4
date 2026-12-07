@@ -4,6 +4,7 @@
 //! fez o pedido. Um diálogo por vez. Sem ambiente gráfico (Linux sem `DISPLAY` nem
 //! `WAYLAND_DISPLAY`), o botão não aparece e o cadastro por caminho continua valendo.
 
+use pkg2ps4_text::{Localized, Text, text};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,8 +22,9 @@ pub enum PickKind {
 pub trait Picker: Send + Sync {
     /// Dá para abrir um diálogo nesta máquina?
     fn available(&self) -> bool;
-    /// Abre o diálogo e espera a escolha (bloqueia a thread). Vazio = cancelado.
-    fn pick(&self, kind: PickKind) -> Vec<PathBuf>;
+    /// Abre o diálogo e espera a escolha (bloqueia a thread). Vazio = cancelado. `english`: textos
+    /// do diálogo em inglês (o idioma da página que pediu).
+    fn pick(&self, kind: PickKind, english: bool) -> Vec<PathBuf>;
 }
 
 /// Diálogo do sistema (Windows: o do Explorer; Linux: o do portal do ambiente gráfico).
@@ -43,7 +45,8 @@ impl Picker for Native {
         }
     }
 
-    fn pick(&self, kind: PickKind) -> Vec<PathBuf> {
+    fn pick(&self, kind: PickKind, english: bool) -> Vec<PathBuf> {
+        let say = |pt: &'static str, en: &'static str| if english { en } else { pt };
         let dialog = rfd::FileDialog::new();
         #[cfg(windows)]
         let dialog = match foreground::Window::get() {
@@ -52,13 +55,13 @@ impl Picker for Native {
         };
         match kind {
             PickKind::Files => dialog
-                .set_title("PKG2PS4: adicionar arquivos")
-                .add_filter("Pacotes do PS4", &["pkg"])
-                .add_filter("Todos os arquivos", &["*"])
+                .set_title(say("PKG2PS4: adicionar arquivos", "PKG2PS4: add files"))
+                .add_filter(say("Pacotes do PS4", "PS4 packages"), &["pkg"])
+                .add_filter(say("Todos os arquivos", "All files"), &["*"])
                 .pick_files()
                 .unwrap_or_default(),
             PickKind::Folder => dialog
-                .set_title("PKG2PS4: adicionar pasta")
+                .set_title(say("PKG2PS4: adicionar pasta", "PKG2PS4: add folder"))
                 .pick_folder()
                 .into_iter()
                 .collect(),
@@ -86,7 +89,8 @@ mod foreground {
         #[allow(unsafe_code)]
         pub fn get() -> Option<Self> {
             // SAFETY: GetForegroundWindow não tem pré-condições; devolve nulo se não houver janela.
-            let hwnd = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+            let hwnd =
+                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
             NonZeroIsize::new(hwnd as isize).map(Self)
         }
     }
@@ -111,12 +115,34 @@ mod foreground {
 /// Por que o diálogo não abriu.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DialogError {
-    #[error("o diálogo só abre para quem usa a interface no próprio PC; digite o caminho")]
     Remote,
-    #[error("não há como abrir um diálogo neste PC; digite o caminho")]
     Unavailable,
-    #[error("já há um diálogo aberto no PC")]
     Busy,
+}
+
+impl Localized for DialogError {
+    fn text(&self) -> Text {
+        match self {
+            Self::Remote => text!(
+                "o diálogo só abre para quem usa a interface no próprio PC; digite o caminho",
+                "the dialog only opens for whoever uses the page on the PC itself; type the path"
+            ),
+            Self::Unavailable => text!(
+                "não há como abrir um diálogo neste PC; digite o caminho",
+                "a dialog cannot be opened on this PC; type the path"
+            ),
+            Self::Busy => text!(
+                "já há um diálogo aberto no PC",
+                "a dialog is already open on the PC"
+            ),
+        }
+    }
+}
+
+impl std::fmt::Display for DialogError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text().pt)
+    }
 }
 
 /// Garante um diálogo por vez.
@@ -147,7 +173,12 @@ impl Dialog {
     }
 
     /// Abre o diálogo numa thread à parte e devolve o escolhido (vazio = cancelado).
-    pub async fn pick(&self, kind: PickKind, remote: bool) -> Result<Vec<PathBuf>, DialogError> {
+    pub async fn pick(
+        &self,
+        kind: PickKind,
+        remote: bool,
+        english: bool,
+    ) -> Result<Vec<PathBuf>, DialogError> {
         if remote {
             return Err(DialogError::Remote);
         }
@@ -163,7 +194,7 @@ impl Dialog {
         let open = OpenGuard(self.open.clone());
         let r = tokio::task::spawn_blocking(move || {
             let _open = open;
-            picker.pick(kind)
+            picker.pick(kind, english)
         })
         .await;
         Ok(r.unwrap_or_default())

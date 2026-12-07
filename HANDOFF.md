@@ -4,7 +4,6 @@ Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
 - [Descoberta do PS4 na rede](specs/20261207-1103-descoberta-ps4/spec.md) — em andamento
-- [Interface em pt-BR e inglês](specs/20261207-1136-idiomas-pt-en/spec.md) — em andamento
 - [Revisão de design da interface](specs/20261207-1136-revisao-design/spec.md) — em andamento
 - [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
 
@@ -16,7 +15,7 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T036, T050–T053, T055, T058, T059.
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T036, T050–T053, T055, T056, T058, T059.
 - Payload 0.2.2 no console (12850): 1 thread de escuta + 4 de trabalho, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
@@ -45,10 +44,13 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   nunca de DLC, sem a palavra "fila" na tela, "Outros arquivos" (sem jogo base + ilegíveis) no fim
   da Biblioteca, barra de progresso grossa, DLC de outra edição ligada ao jogo pelo PARAM.SFO
   (`SERVICE_ID_ADDCONT_ADD_*`; Spider-Man e God of War Ragnarök). Usuário ainda pode pedir ajustes.
-- **Próximo: T056** (pt-BR + inglês: idioma do navegador, troca nas Configurações guardada no navegador).
-  Os textos estão espalhados em `app.js`/`index.html`; o servidor também manda textos em português
-  (erros, `kind` como "DLC (licença)", que a página usa para reconhecer DLC só licença: trocar por um
-  campo próprio se o T056 traduzir o `kind`). Depois T057 (skill design-critique).
+- **T056 feito** (spec, Decisões 2026-12-07 T056): página em pt-BR e inglês (idioma do navegador ou
+  o escolhido em Configurações › Idioma · Language, guardado no navegador). O que o servidor escreve
+  também vai nas duas línguas: crate `pkg2ps4-text` (`Text { pt, en }`, macro `text!`, trait
+  `Localized`); a página escolhe com `tx()`. CLI e logs continuam em português. Campo `license` no
+  lugar de comparar o `kind`. Biblioteca no estado versão 3: relê os PKGs uma vez ao abrir.
+  O `target/debug/pkg2ps4.exe` estava em uso pelo `serve` aberto: o teste foi com `target/t056/`.
+- **Próximo: T057** (revisão de design com a skill design-critique, nos dois idiomas).
 - **T036 feito** (spec, Decisões 2026-12-07 T036): payload 0.2.2 com uma thread só no `accept` (o
   `sceNetSocketAbort` não acorda quem está preso nele), `SO_REUSEADDR`, shutdown limpo; o servidor anota
   falhas em `failures.log` na pasta de dados. Não reproduzido: o `accept` falhar e o socket ser refeito

@@ -258,7 +258,7 @@ Mudanças que não estavam no plano inicial, cada uma com spec própria:
 - [Fila e interface agrupadas por Title ID](../20261207-0931-fila-por-title-id/spec.md) — concluída
 - [Descoberta do PS4 na rede](../20261207-1103-descoberta-ps4/spec.md) — em andamento
 - [Redesenho da interface](../20261207-1136-redesenho-interface/spec.md) — concluída
-- [Interface em pt-BR e inglês](../20261207-1136-idiomas-pt-en/spec.md) — em andamento
+- [Interface em pt-BR e inglês](../20261207-1136-idiomas-pt-en/spec.md) — concluída
 - [Revisão de design da interface](../20261207-1136-revisao-design/spec.md) — em andamento
 - [DLC só licença](../20261207-1136-dlc-so-licenca/spec.md) — em andamento
 - [Direção visual “Manifesto de carga”](../20261207-1148-visual-manifesto-de-carga/spec.md) — concluída

@@ -84,9 +84,10 @@ pub async fn run(
     let file_app = pkg2ps4_server::files::router(files);
     tokio::spawn(async move { axum::serve(file_listener, file_app).await });
 
-    let console = settings
-        .ps4_ip()
-        .map_or_else(|| "IP do PS4 não configurado".to_owned(), |ip| format!("console {ip}"));
+    let console = settings.ps4_ip().map_or_else(
+        || "IP do PS4 não configurado".to_owned(),
+        |ip| format!("console {ip}"),
+    );
     let remote = if settings.state().remote_access {
         "acesso pela rede ligado"
     } else {

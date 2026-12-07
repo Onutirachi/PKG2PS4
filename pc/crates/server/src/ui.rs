@@ -10,6 +10,7 @@ use axum::routing::get;
 const INDEX: &str = include_str!("../ui/index.html");
 const CSS: &str = include_str!("../ui/app.css");
 const JS: &str = include_str!("../ui/app.js");
+const I18N: &str = include_str!("../ui/i18n.js");
 const ICON: &str = include_str!("../ui/icon.svg");
 
 /// Fontes IBM Plex (OFL, `ui/fonts/OFL.txt`), só o subconjunto latino: a página funciona sem internet.
@@ -39,7 +40,7 @@ pub(crate) fn build_id() -> &'static str {
     ID.get_or_init(|| {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
-        for part in [INDEX, CSS, JS, ICON] {
+        for part in [INDEX, CSS, JS, I18N, ICON] {
             h.update(part.as_bytes());
             h.update([0]);
         }
@@ -74,6 +75,10 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route(
             "/app.js",
             get(|| async { page("text/javascript; charset=utf-8", JS) }),
+        )
+        .route(
+            "/i18n.js",
+            get(|| async { page("text/javascript; charset=utf-8", I18N) }),
         )
         .route("/icon.svg", get(|| async { page("image/svg+xml", ICON) }));
     for (name, bytes) in FONTS {

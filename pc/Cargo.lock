@@ -848,6 +848,7 @@ dependencies = [
 name = "pkg2ps4-pkg"
 version = "0.1.0"
 dependencies = [
+ "pkg2ps4-text",
  "tempfile",
  "thiserror",
 ]
@@ -860,6 +861,7 @@ dependencies = [
  "futures-util",
  "hex",
  "pkg2ps4-pkg",
+ "pkg2ps4-text",
  "reqwest",
  "serde",
  "serde_json",
@@ -879,6 +881,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "pkg2ps4-pkg",
  "pkg2ps4-ps4",
+ "pkg2ps4-text",
  "raw-window-handle",
  "reqwest",
  "rfd",
@@ -892,6 +895,14 @@ dependencies = [
  "tracing",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "pkg2ps4-text"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

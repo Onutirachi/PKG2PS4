@@ -11,6 +11,7 @@ license.workspace = true
 testing = []
 
 [dependencies]
+pkg2ps4-text.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

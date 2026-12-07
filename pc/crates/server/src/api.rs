@@ -11,6 +11,7 @@
 //! No evento `library` o campo `items` só vem quando a lista mudou desde o último evento daquela
 //! conexão; sem ele, a página mantém a lista que já tem (o progresso da varredura não reenvia tudo).
 
+use pkg2ps4_text::{Localized, Text, text};
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -130,7 +131,7 @@ pub fn router_with_picker(
         })
 }
 
-struct ApiError(StatusCode, String);
+struct ApiError(StatusCode, Text);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
@@ -144,7 +145,7 @@ impl From<QueueError> for ApiError {
             QueueError::NotFound => StatusCode::NOT_FOUND,
             QueueError::AlreadyQueued | QueueError::Invalid(_) => StatusCode::CONFLICT,
         };
-        Self(status, e.to_string())
+        Self(status, e.text())
     }
 }
 
@@ -155,7 +156,7 @@ impl From<LibraryError> for ApiError {
             LibraryError::AlreadyAdded => StatusCode::CONFLICT,
             LibraryError::NotInLibrary => StatusCode::NOT_FOUND,
         };
-        Self(status, e.to_string())
+        Self(status, e.text())
     }
 }
 
@@ -176,7 +177,7 @@ struct AddRequest {
 #[derive(Serialize)]
 struct AddError {
     path: PathBuf,
-    error: String,
+    error: Text,
 }
 
 #[derive(Serialize)]
@@ -201,7 +202,7 @@ async fn add(
     if req.paths.is_empty() {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "nenhum arquivo informado".into(),
+            text!("nenhum arquivo informado", "no file given"),
         ));
     }
     let mut opened_ok = Vec::new();
@@ -210,15 +211,15 @@ async fn add(
         let p = path.clone();
         let opened = tokio::task::spawn_blocking(move || {
             if !p.is_file() {
-                return Err("arquivo não encontrado".to_owned());
+                return Err(crate::library::file_not_found());
             }
             if is_secondary_part(&p) {
-                return Err("é uma parte de um PKG dividido; adicione a primeira parte".to_owned());
+                return Err(crate::library::secondary_part());
             }
-            PkgFile::open(&p).map_err(|e| e.to_string())
+            PkgFile::open(&p).map_err(|e| e.text())
         })
         .await
-        .unwrap_or_else(|e| Err(e.to_string()));
+        .unwrap_or_else(|e| Err(Text::same(e.to_string())));
         match opened {
             Ok(f) => opened_ok.push((path, NewJob::from_pkg(&f))),
             Err(error) => errors.push(AddError { path, error }),
@@ -234,7 +235,7 @@ async fn add(
             Ok(Enqueued::Ignored(job)) => ignored.push(job),
             Err(e) => errors.push(AddError {
                 path,
-                error: e.to_string(),
+                error: e.text(),
             }),
         }
     }
@@ -255,7 +256,12 @@ async fn action(
         "resume" => UserRequest::Resume,
         "cancel" => UserRequest::Cancel,
         "retry" => return Ok(Json(q.retry(&id)?)),
-        _ => return Err(ApiError(StatusCode::NOT_FOUND, "ação desconhecida".into())),
+        _ => {
+            return Err(ApiError(
+                StatusCode::NOT_FOUND,
+                text!("ação desconhecida", "unknown action"),
+            ));
+        }
     };
     Ok(Json(q.request(&id, req)?))
 }
@@ -332,6 +338,9 @@ async fn library_remove_files(
 #[derive(Deserialize)]
 struct PickRequest {
     kind: PickRequestKind,
+    /// Idioma da página ("pt-BR", "en"), para os textos do diálogo.
+    #[serde(default)]
+    lang: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -348,7 +357,7 @@ impl From<DialogError> for ApiError {
             DialogError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             DialogError::Busy => StatusCode::CONFLICT,
         };
-        ApiError(code, e.to_string())
+        ApiError(code, e.text())
     }
 }
 
@@ -366,7 +375,8 @@ async fn library_pick(
         PickRequestKind::Folder => PickKind::Folder,
     };
     let remote = peer.is_some_and(|p| p.remote);
-    let paths = d.pick(kind, remote).await?;
+    let english = req.lang.as_deref().is_some_and(|l| l.starts_with("en"));
+    let paths = d.pick(kind, remote, english).await?;
     if paths.is_empty() {
         return Ok(Json(serde_json::json!({ "cancelled": true })));
     }
@@ -449,9 +459,17 @@ async fn settings_test(
     let ip = settings::test_target(&s, &req).map_err(|(c, m)| ApiError(c, m))?;
     // Mesma regra da varredura (T042): FTP não disputa a rede com uma transferência.
     let ftp_skip = if q.list().iter().any(|j| j.state.is_active()) {
-        Some("não testado agora: há um item da fila em andamento".to_owned())
+        Some(text!(
+            "não testado agora: há uma instalação em andamento",
+            "not tested now: an install is in progress"
+        ))
     } else if i.state().scanning && Some(ip) == s.ps4_ip() {
-        Some("não testado agora: a lista do PS4 está sendo lida pelo FTP, que atende uma conexão por vez".to_owned())
+        Some(text!(
+            "não testado agora: a lista do PS4 está sendo lida pelo FTP, que atende uma conexão \
+             por vez",
+            "not tested now: the PS4 list is being read over FTP, which serves one connection \
+             at a time"
+        ))
     } else {
         None
     };
@@ -1024,10 +1042,10 @@ mod tests {
 
         // Progresso sem mudança de selo: nenhum evento `badges`.
         q.update(&job.id, crate::jobs::Save::Later, |j| {
-            j.step = "x".to_owned()
+            j.step = Text::same("x")
         });
         q.update(&job.id, crate::jobs::Save::Later, |j| {
-            j.step = "y".to_owned()
+            j.step = Text::same("y")
         });
         let ev = read_events(&mut resp, 2).await;
         assert_eq!(ev[0]["type"], "job");
@@ -1282,7 +1300,18 @@ mod tests {
             .unwrap();
         assert_eq!(r.status(), 400);
         let err: Value = r.json().await.unwrap();
-        assert!(err["error"].as_str().unwrap().contains("não é um IP válido"));
+        assert!(
+            err["error"]["pt"]
+                .as_str()
+                .unwrap()
+                .contains("não é um IP válido")
+        );
+        assert!(
+            err["error"]["en"]
+                .as_str()
+                .unwrap()
+                .contains("not a valid IP address")
+        );
 
         let s: Value = http
             .post(format!("{base}/api/settings"))
@@ -1354,7 +1383,12 @@ mod tests {
         let remote = format!("http://{ip}:{port}");
         let r = http.get(format!("{remote}/")).send().await.unwrap();
         assert_eq!(r.status(), 403);
-        assert!(r.text().await.unwrap().contains("acesso pela rede desligado"));
+        assert!(
+            r.text()
+                .await
+                .unwrap()
+                .contains("acesso pela rede desligado")
+        );
         let r = http
             .get(format!("{remote}/api/settings"))
             .send()
@@ -1409,7 +1443,7 @@ mod tests {
         fn available(&self) -> bool {
             self.available
         }
-        fn pick(&self, kind: PickKind) -> Vec<PathBuf> {
+        fn pick(&self, kind: PickKind, _english: bool) -> Vec<PathBuf> {
             self.kinds.lock().push(kind);
             if let Some(rx) = self.hold.lock().take() {
                 let _ = rx.recv();
@@ -1519,7 +1553,11 @@ mod tests {
         assert_eq!(pick("files").await.unwrap().status(), 409);
         release.send(()).unwrap();
         assert_eq!(first.await.unwrap().unwrap().status(), 200);
-        assert_eq!(pick("files").await.unwrap().status(), 200, "a vez foi solta");
+        assert_eq!(
+            pick("files").await.unwrap().status(),
+            200,
+            "a vez foi solta"
+        );
 
         // De outro aparelho: nunca abre, e a página nem mostra o botão.
         let Some(ip) = lan_ip() else {
@@ -1528,7 +1566,11 @@ mod tests {
         };
         settings.update(|s| s.remote_access = true);
         let remote = format!("http://{ip}:{port}");
-        let mut sse = http.get(format!("{remote}/api/events")).send().await.unwrap();
+        let mut sse = http
+            .get(format!("{remote}/api/events"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(read_events(&mut sse, 1).await[0]["dialog"], false);
         let r = http
             .post(format!("{remote}/api/library/pick"))

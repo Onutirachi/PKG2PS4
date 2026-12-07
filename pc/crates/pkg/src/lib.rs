@@ -11,6 +11,8 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 
+use pkg2ps4_text::{Localized, Text, text};
+
 pub use header::{Entry, PkgHeader};
 pub use sfo::{ParamSfo, SfoValue};
 
@@ -19,26 +21,66 @@ pub const MAX_SFO_LEN: u32 = 64 * 1024;
 /// Tamanho máximo aceito para o icon0.png.
 pub const MAX_ICON_LEN: u32 = 8 * 1024 * 1024;
 
+/// Erro de leitura de PKG. `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("não é um PKG do PS4")]
     NotPkg,
-    #[error("PKG truncado")]
     Truncated,
-    #[error("PKG inválido: {0}")]
-    InvalidPkg(&'static str),
-    #[error("PARAM.SFO inválido: {0}")]
-    InvalidSfo(&'static str),
-    #[error("entrada 0x{0:04X} criptografada")]
+    /// Detalhe em (português, inglês).
+    InvalidPkg((&'static str, &'static str)),
+    /// Detalhe em (português, inglês).
+    InvalidSfo((&'static str, &'static str)),
     Encrypted(u32),
-    #[error("arquivo ainda vazio no início; download em andamento?")]
     NotDownloaded,
-    #[error("arquivo incompleto ({found} de {expected} bytes); download em andamento?")]
-    Incomplete { found: u64, expected: u64 },
-    #[error("PKG dividido incompleto: partes somam {found} bytes, esperado {expected}")]
-    IncompleteSplit { found: u64, expected: u64 },
-    #[error(transparent)]
+    Incomplete {
+        found: u64,
+        expected: u64,
+    },
+    IncompleteSplit {
+        found: u64,
+        expected: u64,
+    },
     Io(#[from] std::io::Error),
+}
+
+impl Localized for Error {
+    fn text(&self) -> Text {
+        match self {
+            Self::NotPkg => text!("não é um PKG do PS4", "not a PS4 PKG"),
+            Self::Truncated => text!("PKG truncado", "truncated PKG"),
+            Self::InvalidPkg((pt, en)) => text!("PKG inválido: {pt}", "invalid PKG: {en}"),
+            Self::InvalidSfo((pt, en)) => {
+                text!("PARAM.SFO inválido: {pt}", "invalid PARAM.SFO: {en}")
+            }
+            Self::Encrypted(id) => text!(
+                "entrada 0x{id:04X} criptografada",
+                "entry 0x{id:04X} is encrypted"
+            ),
+            Self::NotDownloaded => text!(
+                "arquivo ainda vazio no início; download em andamento?",
+                "file still empty at the start; download in progress?"
+            ),
+            Self::Incomplete { found, expected } => text!(
+                "arquivo incompleto ({found} de {expected} bytes); download em andamento?",
+                "incomplete file ({found} of {expected} bytes); download in progress?"
+            ),
+            Self::IncompleteSplit { found, expected } => text!(
+                "PKG dividido incompleto: partes somam {found} bytes, esperado {expected}",
+                "incomplete split PKG: parts add up to {found} bytes, expected {expected}"
+            ),
+            Self::Io(e) => pkg2ps4_text::io(e),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            // texto do sistema completo para a CLI e os logs
+            Self::Io(e) => e.fmt(f),
+            _ => f.write_str(&self.text().pt),
+        }
+    }
 }
 
 /// O que o PKG instala.

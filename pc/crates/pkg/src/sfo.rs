@@ -38,7 +38,10 @@ impl ParamSfo {
     /// Lê um PARAM.SFO a partir dos bytes. Entradas com formato desconhecido são ignoradas.
     pub fn parse(data: &[u8]) -> Result<Self, Error> {
         if data.len() < HEADER_LEN || data[..4] != MAGIC {
-            return Err(Error::InvalidSfo("assinatura \\0PSF ausente"));
+            return Err(Error::InvalidSfo((
+                "assinatura \\0PSF ausente",
+                "missing \\0PSF signature",
+            )));
         }
         let key_table = le_u32(data, 0x08)? as usize;
         let data_table = le_u32(data, 0x0C)? as usize;
@@ -46,9 +49,15 @@ impl ParamSfo {
         let index_end = count
             .checked_mul(INDEX_ENTRY_LEN)
             .and_then(|n| n.checked_add(HEADER_LEN))
-            .ok_or(Error::InvalidSfo("quantidade de entradas inválida"))?;
+            .ok_or(Error::InvalidSfo((
+                "quantidade de entradas inválida",
+                "invalid number of entries",
+            )))?;
         if index_end > data.len() || key_table > data.len() || data_table > data.len() {
-            return Err(Error::InvalidSfo("tabelas fora do arquivo"));
+            return Err(Error::InvalidSfo((
+                "tabelas fora do arquivo",
+                "tables outside the file",
+            )));
         }
 
         let mut entries = BTreeMap::new();
@@ -62,36 +71,47 @@ impl ParamSfo {
             let key_start = key_table
                 .checked_add(key_off)
                 .filter(|&s| s < data.len())
-                .ok_or(Error::InvalidSfo("chave fora do arquivo"))?;
-            let key_len = data[key_start..]
-                .iter()
-                .position(|&b| b == 0)
-                .ok_or(Error::InvalidSfo("chave sem terminador"))?;
+                .ok_or(Error::InvalidSfo((
+                    "chave fora do arquivo",
+                    "key outside the file",
+                )))?;
+            let key_len =
+                data[key_start..]
+                    .iter()
+                    .position(|&b| b == 0)
+                    .ok_or(Error::InvalidSfo((
+                        "chave sem terminador",
+                        "unterminated key",
+                    )))?;
             let key = String::from_utf8_lossy(&data[key_start..key_start + key_len]).into_owned();
 
-            let value_start = data_table
-                .checked_add(data_off)
-                .ok_or(Error::InvalidSfo("dado fora do arquivo"))?;
+            let value_start = data_table.checked_add(data_off).ok_or(Error::InvalidSfo((
+                "dado fora do arquivo",
+                "data outside the file",
+            )))?;
             let value_end = value_start
                 .checked_add(len)
                 .filter(|&e| e <= data.len())
-                .ok_or(Error::InvalidSfo("dado fora do arquivo"))?;
+                .ok_or(Error::InvalidSfo((
+                    "dado fora do arquivo",
+                    "data outside the file",
+                )))?;
             let raw = &data[value_start..value_end];
 
-            let value = match fmt {
-                FMT_UTF8 | FMT_UTF8_SPECIAL => {
-                    let text = raw.split(|&b| b == 0).next().unwrap_or_default();
-                    SfoValue::Text(String::from_utf8_lossy(text).trim().to_owned())
-                }
-                FMT_INT32 => {
-                    let bytes: [u8; 4] = raw
-                        .get(..4)
-                        .and_then(|b| b.try_into().ok())
-                        .ok_or(Error::InvalidSfo("inteiro curto demais"))?;
-                    SfoValue::Int(u32::from_le_bytes(bytes))
-                }
-                _ => continue,
-            };
+            let value =
+                match fmt {
+                    FMT_UTF8 | FMT_UTF8_SPECIAL => {
+                        let text = raw.split(|&b| b == 0).next().unwrap_or_default();
+                        SfoValue::Text(String::from_utf8_lossy(text).trim().to_owned())
+                    }
+                    FMT_INT32 => {
+                        let bytes: [u8; 4] = raw.get(..4).and_then(|b| b.try_into().ok()).ok_or(
+                            Error::InvalidSfo(("inteiro curto demais", "integer too short")),
+                        )?;
+                        SfoValue::Int(u32::from_le_bytes(bytes))
+                    }
+                    _ => continue,
+                };
             entries.insert(key, value);
         }
         Ok(Self { entries })
@@ -134,13 +154,13 @@ impl ParamSfo {
 fn le_u16(data: &[u8], at: usize) -> Result<u16, Error> {
     data.get(at..at + 2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .ok_or(Error::InvalidSfo("arquivo truncado"))
+        .ok_or(Error::InvalidSfo(("arquivo truncado", "truncated file")))
 }
 
 fn le_u32(data: &[u8], at: usize) -> Result<u32, Error> {
     data.get(at..at + 4)
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .ok_or(Error::InvalidSfo("arquivo truncado"))
+        .ok_or(Error::InvalidSfo(("arquivo truncado", "truncated file")))
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ use pkg2ps4_pkg::{PkgFile, PkgKind, header};
 use pkg2ps4_ps4::console::ResendPolicy;
 use pkg2ps4_ps4::errors::describe_console_error;
 use pkg2ps4_ps4::payload::{InstallRequest, PayloadClient, TaskOp, TaskProgress};
+use pkg2ps4_text::{Localized, Text, text};
 
 use crate::files::FileRegistry;
 use crate::jobs::{Job, JobState, Queue, Save, UserRequest};
@@ -25,14 +26,14 @@ pub const TASK_NOT_FOUND: u32 = 0x8099_0019;
 pub struct ConsoleError {
     /// Código devolvido pelo console; `None` quando ele nem respondeu.
     pub code: Option<u32>,
-    pub message: String,
+    pub message: Text,
 }
 
 impl ConsoleError {
-    pub fn offline(message: impl Into<String>) -> Self {
+    pub fn offline(message: Text) -> Self {
         Self {
             code: None,
-            message: message.into(),
+            message,
         }
     }
 }
@@ -41,9 +42,16 @@ impl From<pkg2ps4_ps4::payload::Error> for ConsoleError {
     fn from(e: pkg2ps4_ps4::payload::Error) -> Self {
         Self {
             code: e.console_code(),
-            message: e.to_string(),
+            message: e.text(),
         }
     }
+}
+
+fn no_ip() -> ConsoleError {
+    ConsoleError::offline(text!(
+        "IP do PS4 não configurado: informe em Configurações",
+        "PS4 IP address not set: enter it in Settings"
+    ))
 }
 
 /// O que o worker precisa do console (o real é [`Ps4Console`]; os testes usam um simulado).
@@ -51,7 +59,7 @@ pub trait Console: Send + Sync + 'static {
     /// Deixa o payload pronto, enviando-o se preciso. `report` recebe as etapas.
     fn ensure_ready(
         &self,
-        report: &(dyn Fn(String) + Send + Sync),
+        report: &(dyn Fn(Text) + Send + Sync),
     ) -> impl Future<Output = Result<(), ConsoleError>> + Send;
     /// IP do PC na rede do console (para a URL do arquivo).
     fn local_ip(&self) -> Result<IpAddr, ConsoleError>;
@@ -98,9 +106,7 @@ impl Ps4Console {
 
     /// IP atual do console; se mudou, esquece o cliente e a política do anterior.
     async fn ip(&self) -> Result<IpAddr, ConsoleError> {
-        let ip = self.settings.ps4_ip().ok_or_else(|| {
-            ConsoleError::offline("IP do PS4 não configurado: informe em Configurações")
-        })?;
+        let ip = self.settings.ps4_ip().ok_or_else(no_ip)?;
         let changed = {
             let mut seen = self.seen_ip.lock();
             let changed = *seen != Some(ip);
@@ -128,7 +134,12 @@ impl Ps4Console {
             .find(|(_, h)| h.version == wanted)
             .or(found.first())
             .map(|(c, _)| c.clone())
-            .ok_or_else(|| ConsoleError::offline("o payload não está respondendo no console"))?;
+            .ok_or_else(|| {
+                ConsoleError::offline(text!(
+                    "o payload não está respondendo no console",
+                    "the payload is not responding on the console"
+                ))
+            })?;
         self.policy.lock().await.answered();
         *cached = Some(client.clone());
         Ok(client)
@@ -147,23 +158,25 @@ impl Ps4Console {
 impl Console for Ps4Console {
     async fn ensure_ready(
         &self,
-        report: &(dyn Fn(String) + Send + Sync),
+        report: &(dyn Fn(Text) + Send + Sync),
     ) -> Result<(), ConsoleError> {
         let ip = self.ip().await?;
         let mut policy = self.policy.lock().await;
         let client = pkg2ps4_ps4::console::ensure_payload(ip, false, &mut policy, report)
             .await
-            .map_err(|e| ConsoleError::offline(e.to_string()))?;
+            .map_err(|e| ConsoleError::offline(e.text()))?;
         *self.client.lock().await = Some(client);
         Ok(())
     }
 
     fn local_ip(&self) -> Result<IpAddr, ConsoleError> {
-        let ip = self.settings.ps4_ip().ok_or_else(|| {
-            ConsoleError::offline("IP do PS4 não configurado: informe em Configurações")
-        })?;
-        pkg2ps4_ps4::console::local_ip_towards(ip)
-            .map_err(|e| ConsoleError::offline(format!("sem rota até o console: {e}")))
+        let ip = self.settings.ps4_ip().ok_or_else(no_ip)?;
+        pkg2ps4_ps4::console::local_ip_towards(ip).map_err(|e| {
+            ConsoleError::offline(
+                text!("sem rota até o console", "no route to the console")
+                    .colon(&pkg2ps4_text::io(&e)),
+            )
+        })
     }
 
     async fn upload_icon(&self, content_id: &str, png: Vec<u8>) -> Result<String, ConsoleError> {
@@ -333,14 +346,14 @@ impl<C: Console> Worker<C> {
                     self.queue.update(id, Save::Now, |j| {
                         j.state = JobState::Paused;
                         j.request = None;
-                        j.step = String::new();
+                        j.step = Text::default();
                     });
                 }
                 UserRequest::Resume => {
                     self.queue.update(id, Save::Now, |j| {
                         j.state = JobState::Transferring;
                         j.request = None;
-                        j.step = String::new();
+                        j.step = Text::default();
                     });
                 }
                 UserRequest::Cancel => self.finish(id, JobState::Cancelled, None, None),
@@ -348,13 +361,21 @@ impl<C: Console> Worker<C> {
             Err(e) if e.code.is_none() => {
                 // Console fora do ar: o pedido fica guardado e é tentado de novo.
                 self.queue.update(id, Save::Later, |j| {
-                    j.step = format!("esperando o console para aplicar o pedido: {}", e.message);
+                    j.step = text!(
+                        "esperando o console para aplicar o pedido",
+                        "waiting for the console to apply the request"
+                    )
+                    .colon(&e.message);
                 });
             }
             Err(e) => {
                 self.queue.update(id, Save::Now, |j| {
                     j.request = None;
-                    j.step = format!("o console recusou o pedido: {}", e.message);
+                    j.step = text!(
+                        "o console recusou o pedido",
+                        "the console refused the request"
+                    )
+                    .colon(&e.message);
                 });
             }
         }
@@ -423,7 +444,7 @@ impl<C: Console> Worker<C> {
                 };
                 self.queue.update(&id, save, |j| {
                     j.state = state;
-                    j.step = String::new();
+                    j.step = Text::default();
                     j.progress.console_done = p.transferred_total;
                     j.progress.console_total = p.length_total;
                     j.progress.rest_sec = p.rest_sec_total;
@@ -444,7 +465,10 @@ impl<C: Console> Worker<C> {
                     self.finish(
                         &id,
                         JobState::Failed,
-                        Some("a tarefa sumiu do console antes de terminar".into()),
+                        Some(text!(
+                            "a tarefa sumiu do console antes de terminar",
+                            "the task disappeared from the console before finishing"
+                        )),
                         Some(TASK_NOT_FOUND),
                     );
                 }
@@ -454,7 +478,8 @@ impl<C: Console> Worker<C> {
                     self.try_reconnect().await;
                 }
                 self.queue.update(&id, Save::Later, |j| {
-                    j.step = format!("console sem resposta: {}", e.message);
+                    j.step =
+                        text!("console sem resposta", "console not responding").colon(&e.message);
                     j.progress.pc_done = pc_done;
                     j.progress.speed = speed;
                 });
@@ -474,11 +499,15 @@ impl<C: Console> Worker<C> {
 
     async fn start(&mut self, job: &Job) {
         let id = job.id.clone();
-        self.set_step(&id, JobState::Preparing, "preparando o console");
+        self.set_step(
+            &id,
+            JobState::Preparing,
+            text!("preparando o console", "preparing the console"),
+        );
 
         let queue = self.queue.clone();
         let report_id = id.clone();
-        let report = move |msg: String| {
+        let report = move |msg: Text| {
             queue.update(&report_id, Save::Later, |j| j.step = msg);
         };
         if let Err(e) = self.console.ensure_ready(&report).await {
@@ -493,19 +522,25 @@ impl<C: Console> Worker<C> {
                 return self.finish(
                     &id,
                     JobState::Failed,
-                    Some(format!("não foi possível ler o PKG: {e}")),
+                    Some(
+                        text!("não foi possível ler o PKG", "could not read the PKG")
+                            .colon(&e.text()),
+                    ),
                     None,
                 );
             }
             Err(e) => {
-                return self.finish(&id, JobState::Failed, Some(e.to_string()), None);
+                return self.finish(&id, JobState::Failed, Some(Text::same(e.to_string())), None);
             }
         };
         if file.is_split() {
             return self.finish(
                 &id,
                 JobState::Failed,
-                Some("PKG dividido em partes ainda não é suportado".into()),
+                Some(text!(
+                    "PKG dividido em partes ainda não é suportado",
+                    "PKGs split into parts are not supported yet"
+                )),
                 None,
             );
         }
@@ -520,7 +555,14 @@ impl<C: Console> Worker<C> {
             served.url_path()
         );
 
-        self.set_step(&id, JobState::Sending, "enviando o pedido ao console");
+        self.set_step(
+            &id,
+            JobState::Sending,
+            text!(
+                "enviando o pedido ao console",
+                "sending the request to the console"
+            ),
+        );
         let icon = match file.info.icon.clone() {
             Some(png) => match self.console.upload_icon(file.info.content_id(), png).await {
                 Ok(p) => Some(p),
@@ -546,7 +588,7 @@ impl<C: Console> Worker<C> {
                 self.queue.update(&id, Save::Now, |j| {
                     j.task_id = Some(task_id);
                     j.state = JobState::Transferring;
-                    j.step = String::new();
+                    j.step = Text::default();
                     j.progress.console_total = req.size;
                 });
             }
@@ -561,10 +603,10 @@ impl<C: Console> Worker<C> {
         }
     }
 
-    fn set_step(&self, id: &str, state: JobState, step: &str) {
+    fn set_step(&self, id: &str, state: JobState, step: Text) {
         self.queue.update(id, Save::Now, |j| {
             j.state = state;
-            j.step = step.to_owned();
+            j.step = step;
             j.error = None;
             j.error_code = None;
         });
@@ -575,15 +617,15 @@ impl<C: Console> Worker<C> {
         self.backoff_until = Some(Instant::now() + self.config.retry_after);
         self.queue.update(id, Save::Now, |j| {
             j.state = JobState::Queued;
-            j.step = format!("esperando o console: {}", e.message);
+            j.step = text!("esperando o console", "waiting for the console").colon(&e.message);
         });
     }
 
-    fn finish(&mut self, id: &str, state: JobState, error: Option<String>, code: Option<u32>) {
+    fn finish(&mut self, id: &str, state: JobState, error: Option<Text>, code: Option<u32>) {
         let job = self.queue.update(id, Save::Now, |j| {
             j.state = state;
             j.request = None;
-            j.step = String::new();
+            j.step = Text::default();
             j.error = error;
             j.error_code = code;
             if state == JobState::Done {
@@ -647,7 +689,7 @@ mod tests {
             if self.0.lock().online {
                 Ok(())
             } else {
-                Err(ConsoleError::offline("sem resposta"))
+                Err(ConsoleError::offline(Text::same("sem resposta")))
             }
         }
     }
@@ -655,11 +697,11 @@ mod tests {
     impl Console for FakeConsole {
         async fn ensure_ready(
             &self,
-            report: &(dyn Fn(String) + Send + Sync),
+            report: &(dyn Fn(Text) + Send + Sync),
         ) -> Result<(), ConsoleError> {
             self.0.lock().ensure_calls += 1;
             self.offline()?;
-            report("payload pronto".into());
+            report(Text::same("payload pronto"));
             Ok(())
         }
         fn local_ip(&self) -> Result<IpAddr, ConsoleError> {
@@ -700,7 +742,7 @@ mod tests {
                 .copied()
                 .ok_or(ConsoleError {
                     code: Some(TASK_NOT_FOUND),
-                    message: "tarefa não existe".into(),
+                    message: Text::same("tarefa não existe"),
                 })
         }
         async fn task_op(&self, task_id: i32, op: TaskOp) -> Result<(), ConsoleError> {
@@ -876,7 +918,8 @@ mod tests {
         let j = s.state(&job.id);
         assert_eq!(j.state, JobState::Failed);
         assert_eq!(j.error_code, Some(0x8099_0085));
-        assert!(j.error.unwrap().contains("espaço"));
+        let e = j.error.unwrap();
+        assert!(e.pt.contains("espaço") && e.en.contains("space"), "{e:?}");
         assert!(s.console.0.lock().ops.contains(&(task, TaskOp::Unregister)));
 
         // Tentar de novo: nova tarefa no console, com outra URL.
@@ -959,7 +1002,12 @@ mod tests {
         w.tick().await;
         let j = s.state(&job.id);
         assert_eq!(j.state, JobState::Queued);
-        assert!(j.step.contains("esperando o console"), "{}", j.step);
+        assert!(j.step.pt.contains("esperando o console"), "{}", j.step);
+        assert!(
+            j.step.en.contains("waiting for the console"),
+            "{}",
+            j.step.en
+        );
 
         s.console.0.lock().online = true;
         w.tick().await;
@@ -995,7 +1043,7 @@ mod tests {
         w.tick().await;
         let j = s.state(&job.id);
         assert_eq!(j.state, JobState::Transferring);
-        assert!(j.step.contains("console sem resposta"), "{}", j.step);
+        assert!(j.step.pt.contains("console sem resposta"), "{}", j.step);
         assert_eq!(s.console.0.lock().ensure_calls, calls + 1);
     }
 

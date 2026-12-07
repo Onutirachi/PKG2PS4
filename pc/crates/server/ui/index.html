@@ -36,103 +36,113 @@
       <path d="M0 0L0 6.7733L1.6933 6.7733L1.6933 1.6933L5.08 1.6933L5.08 2.54L2.54 2.54L2.54 4.2333L6.7733 4.2333L6.7733 0Z"/>
     </svg>
   </a>
-  <nav class="nav" aria-label="Seções">
-    <a href="#library" data-tab="library">Biblioteca <span class="count" id="count-library"></span></a>
-    <a href="#ps4" data-tab="ps4">No PS4 <span class="count" id="count-ps4"></span></a>
-    <a href="#settings" data-tab="settings">Configurações</a>
+  <nav class="nav" aria-label="Seções" data-i18n-attr="aria-label:nav.sections">
+    <a href="#library" data-tab="library"><span data-i18n="nav.library">Biblioteca</span> <span class="count" id="count-library"></span></a>
+    <a href="#ps4" data-tab="ps4"><span data-i18n="nav.ps4">No PS4</span> <span class="count" id="count-ps4"></span></a>
+    <a href="#settings" data-tab="settings" data-i18n="nav.settings">Configurações</a>
   </nav>
   <div class="side-foot">
-    <div class="conn" id="conn" title="Ligação com o servidor"><span class="dot"></span><span class="txt">Conectando…</span></div>
+    <div class="conn" id="conn" title="Ligação com o servidor" data-i18n-attr="title:conn.title"><span class="dot"></span><span class="txt">Conectando…</span></div>
     <div class="ps4ip" id="side-ip"></div>
   </div>
 </aside>
 
 <main>
-  <div class="bar-msg bad" id="offline" hidden>Sem ligação com o servidor. Reconectando…</div>
-  <div class="bar-msg warn" id="noip" hidden>Informe o IP do PS4 em <a href="#settings">Configurações</a>.</div>
-  <div class="bar-msg demo" id="demo" hidden>Modo demonstração: nada vai para o PS4; os envios são simulados nesta página. <a href="/">Sair</a></div>
+  <div class="bar-msg bad" id="offline" hidden data-i18n="bar.offline">Sem ligação com o servidor. Reconectando…</div>
+  <div class="bar-msg warn" id="noip" hidden data-i18n-html="bar.noip">Informe o IP do PS4 em <a href="#settings">Configurações</a>.</div>
+  <div class="bar-msg demo" id="demo" hidden data-i18n-html="bar.demo">Modo demonstração: nada vai para o PS4; os envios são simulados nesta página. <a href="/">Sair</a></div>
 
   <section id="tab-library" class="tab" hidden>
     <header class="head">
-      <h1>Biblioteca</h1>
+      <h1 data-i18n="nav.library">Biblioteca</h1>
       <span class="status" id="lib-status"></span>
-      <button class="btn icon" id="lib-pick" data-pick="files" hidden aria-label="Adicionar arquivos" title="Adicionar arquivos"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button>
-      <button class="btn icon" id="lib-scan" aria-label="Atualizar" title="Ler as pastas de novo"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+      <button class="btn icon" id="lib-pick" data-pick="files" hidden aria-label="Adicionar arquivos" title="Adicionar arquivos" data-i18n-attr="aria-label:lib.add;title:lib.add"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      <button class="btn icon" id="lib-scan" aria-label="Atualizar" title="Ler as pastas de novo" data-i18n-attr="aria-label:lib.refresh;title:lib.refreshTitle"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
     </header>
     <div class="toolbar">
-      <input type="search" id="lib-search" placeholder="Buscar nome, Title ID ou arquivo" autocomplete="off" aria-label="Buscar na biblioteca">
-      <div class="chips" id="lib-filter" role="group" aria-label="Filtro">
-        <button data-filter="all" class="on">Todos</button>
-        <button data-filter="new">Não instalados</button>
-        <button data-filter="update">Atualizações</button>
-        <button data-filter="installed">Instalados</button>
-        <button data-filter="active">Instalando <span class="count" id="count-active"></span></button>
+      <input type="search" id="lib-search" placeholder="Buscar nome, Title ID ou arquivo" autocomplete="off" aria-label="Buscar na biblioteca" data-i18n-attr="placeholder:lib.search;aria-label:lib.searchLabel">
+      <div class="chips" id="lib-filter" role="group" aria-label="Filtro" data-i18n-attr="aria-label:lib.filter">
+        <button data-filter="all" class="on" data-i18n="filter.all">Todos</button>
+        <button data-filter="new" data-i18n="filter.new">Não instalados</button>
+        <button data-filter="update" data-i18n="filter.update">Atualizações</button>
+        <button data-filter="installed" data-i18n="filter.installed">Instalados</button>
+        <button data-filter="active"><span data-i18n="filter.active">Instalando</span> <span class="count" id="count-active"></span></button>
       </div>
       <span class="spacer"></span>
       <span class="caption" id="lib-alltext"></span>
-      <button class="btn primary" id="lib-all"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg>Instalar tudo</button>
-      <button class="btn" id="queue-clear" hidden title="Tirar da lista os envios que falharam ou foram cancelados">Limpar falhas</button>
+      <button class="btn primary" id="lib-all"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg><span data-i18n="act.installAll">Instalar tudo</span></button>
+      <button class="btn" id="queue-clear" hidden title="Tirar da lista os envios que falharam ou foram cancelados" data-i18n="lib.clear" data-i18n-attr="title:lib.clearTitle">Limpar falhas</button>
     </div>
     <div id="lib-list" class="groups"></div>
   </section>
 
   <section id="tab-ps4" class="tab" hidden>
     <header class="head">
-      <h1>No PS4</h1>
+      <h1 data-i18n="nav.ps4">No PS4</h1>
       <span class="status" id="ps4-status"></span>
-      <button class="btn icon" id="ps4-scan" aria-label="Atualizar" title="Ler o console de novo"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+      <button class="btn icon" id="ps4-scan" aria-label="Atualizar" title="Ler o console de novo" data-i18n-attr="aria-label:lib.refresh;title:ps4.refreshTitle"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
     </header>
     <div class="toolbar">
-      <input type="search" id="ps4-search" placeholder="Buscar nome ou Title ID" autocomplete="off" aria-label="Buscar no PS4">
+      <input type="search" id="ps4-search" placeholder="Buscar nome ou Title ID" autocomplete="off" aria-label="Buscar no PS4" data-i18n-attr="placeholder:ps4.search;aria-label:ps4.searchLabel">
     </div>
     <div id="ps4-list" class="groups"></div>
   </section>
 
   <section id="tab-settings" class="tab" hidden>
-    <header class="head"><h1>Configurações</h1></header>
+    <header class="head"><h1 data-i18n="nav.settings">Configurações</h1></header>
     <div class="panel">
       <h2>PS4</h2>
-      <p class="hint">IP do console na sua rede. No PS4: Configurações › Rede › Ver status da conexão.</p>
+      <p class="hint" data-i18n="cfg.ipHint">IP do console na sua rede. No PS4: Configurações › Rede › Ver status da conexão.</p>
       <form class="addpath" id="cfg-ip-form">
-        <input type="text" id="cfg-ip" class="mono" inputmode="decimal" placeholder="ex.: 192.168.0.200" autocomplete="off" aria-label="IP do PS4">
-        <button class="btn primary" id="cfg-ip-save">Salvar</button>
+        <input type="text" id="cfg-ip" class="mono" inputmode="decimal" placeholder="ex.: 192.168.0.200" autocomplete="off" aria-label="IP do PS4" data-i18n-attr="placeholder:cfg.ipPlaceholder;aria-label:cfg.ipLabel">
+        <button class="btn primary" id="cfg-ip-save" data-i18n="cfg.save">Salvar</button>
         <button type="button" class="btn" id="cfg-test">Testar conexão</button>
       </form>
       <ul class="checks" id="cfg-checks" hidden></ul>
     </div>
     <div class="panel">
-      <h2>Acesso pela rede</h2>
-      <p class="hint">Abrir esta página no celular ou em outro aparelho da rede. Sem senha: quem estiver na mesma rede pode mexer na fila.</p>
-      <label class="switch"><input type="checkbox" id="cfg-remote"><span class="track"></span> Permitir acesso pela rede</label>
+      <h2 data-i18n="cfg.remote">Acesso pela rede</h2>
+      <p class="hint" data-i18n="cfg.remoteHint">Abrir esta página no celular ou em outro aparelho da rede. Sem senha: quem estiver na mesma rede pode instalar e cancelar envios.</p>
+      <label class="switch"><input type="checkbox" id="cfg-remote"><span class="track"></span> <span data-i18n="cfg.remoteSwitch">Permitir acesso pela rede</span></label>
       <p class="lanurl" id="cfg-lanurl" hidden></p>
     </div>
     <div class="panel">
-      <h2>Pastas da biblioteca</h2>
-      <p class="hint">Os PKGs destas pastas (e das subpastas) aparecem na Biblioteca.</p>
+      <h2 data-i18n="cfg.folders">Pastas da biblioteca</h2>
+      <p class="hint" data-i18n="cfg.foldersHint">Os PKGs destas pastas (e das subpastas) aparecem na Biblioteca.</p>
       <ul class="paths" id="cfg-folders"></ul>
       <form class="addpath" id="cfg-folder-form">
-        <input type="text" id="cfg-folder" placeholder="Caminho da pasta, ex.: E:\Jogos\PS4" autocomplete="off" aria-label="Caminho da pasta">
-        <button type="button" class="btn icon" id="cfg-folder-pick" data-pick="folder" hidden aria-label="Escolher pasta" title="Escolher pasta"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></button>
-        <button class="btn">Adicionar pasta</button>
+        <input type="text" id="cfg-folder" placeholder="Caminho da pasta, ex.: E:\Jogos\PS4" autocomplete="off" aria-label="Caminho da pasta" data-i18n-attr="placeholder:cfg.folderPlaceholder;aria-label:cfg.folderLabel">
+        <button type="button" class="btn icon" id="cfg-folder-pick" data-pick="folder" hidden aria-label="Escolher pasta" title="Escolher pasta" data-i18n-attr="aria-label:lib.pickFolder;title:lib.pickFolder"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></button>
+        <button class="btn" data-i18n="cfg.addFolder">Adicionar pasta</button>
       </form>
     </div>
     <div class="panel">
-      <h2>Arquivos avulsos</h2>
-      <p class="hint">PKGs fora das pastas cadastradas.</p>
+      <h2 data-i18n="cfg.files">Arquivos avulsos</h2>
+      <p class="hint" data-i18n="cfg.filesHint">PKGs fora das pastas cadastradas.</p>
       <ul class="paths" id="cfg-files"></ul>
       <form class="addpath" id="cfg-file-form">
-        <input type="text" id="cfg-file" placeholder="Caminho do arquivo .pkg" autocomplete="off" aria-label="Caminho do arquivo">
-        <button type="button" class="btn icon" id="cfg-file-pick" data-pick="files" hidden aria-label="Escolher arquivos" title="Escolher arquivos"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></button>
-        <button class="btn">Adicionar arquivo</button>
+        <input type="text" id="cfg-file" placeholder="Caminho do arquivo .pkg" autocomplete="off" aria-label="Caminho do arquivo" data-i18n-attr="placeholder:cfg.filePlaceholder;aria-label:cfg.fileLabel">
+        <button type="button" class="btn icon" id="cfg-file-pick" data-pick="files" hidden aria-label="Escolher arquivos" title="Escolher arquivos" data-i18n-attr="aria-label:cfg.pickFiles;title:cfg.pickFiles"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></button>
+        <button class="btn" data-i18n="cfg.addFile">Adicionar arquivo</button>
       </form>
+    </div>
+    <div class="panel">
+      <h2 data-i18n="cfg.lang">Idioma · Language</h2>
+      <p class="hint" data-i18n="cfg.langHint">Fica guardado neste navegador.</p>
+      <select id="cfg-lang" class="select" aria-label="Idioma · Language">
+        <option value="auto" data-i18n="cfg.langAuto">Automático (o do navegador)</option>
+        <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+        <option value="en" lang="en">English</option>
+      </select>
     </div>
   </section>
 </main>
 
 <!-- O que está indo para o PS4: faixa no pé da página, só enquanto há envio (leva ao filtro Instalando). -->
-<button class="now" id="now" hidden title="Ver o que está instalando"></button>
+<button class="now" id="now" hidden title="Ver o que está instalando" data-i18n-attr="title:now.title"></button>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

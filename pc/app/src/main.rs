@@ -299,7 +299,7 @@ async fn installed(ip: IpAddr, json: bool) -> anyhow::Result<()> {
             i.size as f64 / 1e9,
             i.title.as_deref().unwrap_or("?"),
             i.error
-                .as_deref()
+                .as_ref()
                 .map(|e| format!("  [erro: {e}]"))
                 .unwrap_or_default()
         );

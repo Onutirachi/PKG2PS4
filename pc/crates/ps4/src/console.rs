@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 use tokio::net::TcpStream;
 
+use pkg2ps4_text::{Localized, Text, text};
+
 use crate::PAYLOAD_PORT;
 use crate::binloader;
 use crate::payload::{Health, PayloadClient};
@@ -25,23 +27,48 @@ pub const WAKE_WAIT: Duration = Duration::from_secs(20);
 /// Quanto esperar o payload responder depois de enviado.
 const SEND_WAIT: Duration = Duration::from_secs(15);
 
+/// Erro ao preparar o console. `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error(transparent)]
     BinLoader(#[from] binloader::Error),
-    #[error(
-        "payload enviado, mas não respondeu em 15 s; não vamos reenviar (veja o log: curl ftp://{0}:2121/data/pkg2ps4-payload.log)"
-    )]
     NoResponse(IpAddr),
-    #[error("console fora da rede (desligado, em repouso ou em outra rede)")]
     Offline,
-    #[error("console voltou à rede; esperando {0} s para ver se o payload responde sozinho")]
     WaitingWake(u64),
-    #[error(
-        "o payload já foi enviado uma vez e não rodou; não reenviamos para não travar o BinLoader. \
-         Reinicie o PS4, carregue o GoldHEN e rode `pkg2ps4 payload`"
-    )]
     Spent,
+}
+
+impl Localized for Error {
+    fn text(&self) -> Text {
+        match self {
+            Self::BinLoader(e) => e.text(),
+            Self::NoResponse(ip) => text!(
+                "payload enviado, mas não respondeu em 15 s; não vamos reenviar \
+                 (veja o log: curl ftp://{ip}:2121/data/pkg2ps4-payload.log)",
+                "payload sent, but it did not respond within 15 s; it will not be sent again \
+                 (see the log: curl ftp://{ip}:2121/data/pkg2ps4-payload.log)"
+            ),
+            Self::Offline => text!(
+                "console fora da rede (desligado, em repouso ou em outra rede)",
+                "console not on the network (off, in rest mode or on another network)"
+            ),
+            Self::WaitingWake(secs) => text!(
+                "console voltou à rede; esperando {secs} s para ver se o payload responde sozinho",
+                "console is back on the network; waiting {secs} s to see if the payload responds on its own"
+            ),
+            Self::Spent => text!(
+                "o payload já foi enviado uma vez e não rodou; não reenviamos para não travar o \
+                 BinLoader. Reinicie o PS4, carregue o GoldHEN e rode `pkg2ps4 payload`",
+                "the payload was already sent once and did not run; it is not sent again so the \
+                 BinLoader does not hang. Restart the PS4, load GoldHEN and run `pkg2ps4 payload`"
+            ),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text().pt)
+    }
 }
 
 /// O que se viu do console quando nenhum payload respondeu.
@@ -162,7 +189,7 @@ pub async fn ensure_payload(
     ip: IpAddr,
     force: bool,
     policy: &mut ResendPolicy,
-    report: &(dyn Fn(String) + Send + Sync),
+    report: &(dyn Fn(Text) + Send + Sync),
 ) -> Result<PayloadClient, Error> {
     let wanted = binloader::PAYLOAD_VERSION.trim();
     let found = PayloadClient::discover(ip).await;
@@ -170,10 +197,12 @@ pub async fn ensure_payload(
         if let Some((client, h)) = pick(found) {
             policy.answered();
             if h.version != wanted {
-                report(format!(
-                    "usando o payload {} que já está no console (este programa traz o {wanted}; \
-                     para trocar: pkg2ps4 payload --force)",
-                    h.version
+                let have = &h.version;
+                report(text!(
+                    "usando o payload {have} que já está no console (este programa traz o \
+                     {wanted}; para trocar: pkg2ps4 payload --force)",
+                    "using payload {have}, already on the console (this program carries \
+                     {wanted}; to switch: pkg2ps4 payload --force)"
                 ));
             }
             return Ok(client);
@@ -183,11 +212,24 @@ pub async fn ensure_payload(
     } else {
         for (client, h) in &found {
             match client.shutdown().await {
-                Ok(()) => report(format!("payload {} encerrado", h.version)),
-                Err(e) => report(format!(
-                    "payload {} não aceitou encerrar ({e}); a versão nova usará outra porta",
-                    h.version
-                )),
+                Ok(()) => {
+                    let v = &h.version;
+                    report(text!("payload {v} encerrado", "payload {v} shut down"))
+                }
+                Err(e) => {
+                    let (v, e) = (&h.version, e.text());
+                    report(Text::new(
+                        format!(
+                            "payload {v} não aceitou encerrar ({}); a versão nova usará outra porta",
+                            e.pt
+                        ),
+                        format!(
+                            "payload {v} refused to shut down ({}); the new version will use \
+                             another port",
+                            e.en
+                        ),
+                    ))
+                }
             }
         }
         if !found.is_empty() {
@@ -196,8 +238,9 @@ pub async fn ensure_payload(
     }
 
     binloader::verify_embedded()?;
-    report(format!(
-        "enviando o payload {wanted} ao BinLoader do GoldHEN"
+    report(text!(
+        "enviando o payload {wanted} ao BinLoader do GoldHEN",
+        "sending payload {wanted} to the GoldHEN BinLoader"
     ));
     let sent = binloader::send(
         ip,
@@ -217,15 +260,20 @@ pub async fn ensure_payload(
         }
         Err(e) => return Err(e.into()),
     };
-    report(format!(
-        "payload enviado (BinLoader na porta {port}); esperando resposta"
+    report(text!(
+        "payload enviado (BinLoader na porta {port}); esperando resposta",
+        "payload sent (BinLoader on port {port}); waiting for a reply"
     ));
     let start = Instant::now();
     loop {
         let found = PayloadClient::discover(ip).await;
         if let Some((client, _)) = found.into_iter().find(|(_, h)| h.version == wanted) {
             policy.answered();
-            report(format!("payload {wanted} pronto em {}", client.base()));
+            let base = client.base();
+            report(text!(
+                "payload {wanted} pronto em {base}",
+                "payload {wanted} ready at {base}"
+            ));
             return Ok(client);
         }
         if start.elapsed() > SEND_WAIT {

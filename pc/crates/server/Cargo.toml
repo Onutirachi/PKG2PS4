@@ -12,6 +12,7 @@ pkg2ps4-pkg.workspace = true
 pkg2ps4-ps4.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+pkg2ps4-text.workspace = true
 thiserror.workspace = true
 futures-util.workspace = true
 hex.workspace = true

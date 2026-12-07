@@ -8,6 +8,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
+use pkg2ps4_text::{Localized, Text, text};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -15,20 +16,51 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 pub const FTP_PORT: u16 = 2121;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Erro do FTP. `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("FTP: {0}")]
     Io(#[from] std::io::Error),
-    #[error("FTP: o console não respondeu a tempo")]
     Timeout,
-    #[error("FTP: resposta inesperada a {command}: {code} {text}")]
     Reply {
         command: String,
         code: u16,
         text: String,
     },
-    #[error("FTP: resposta inválida: {0}")]
+    /// Detalhe técnico (resposta do servidor), igual nas duas línguas.
     Protocol(String),
+    /// O servidor fechou a conexão de controle.
+    Closed,
+}
+
+impl Localized for Error {
+    fn text(&self) -> Text {
+        match self {
+            Self::Io(e) => Text::same("FTP").colon(&pkg2ps4_text::io(e)),
+            Self::Timeout => text!(
+                "FTP: o console não respondeu a tempo",
+                "FTP: the console did not respond in time"
+            ),
+            Self::Reply {
+                command,
+                code,
+                text,
+            } => text!(
+                "FTP: resposta inesperada a {command}: {code} {text}",
+                "FTP: unexpected reply to {command}: {code} {text}"
+            ),
+            Self::Protocol(m) => text!("FTP: resposta inválida: {m}", "FTP: invalid reply: {m}"),
+            Self::Closed => text!("FTP: conexão fechada", "FTP: connection closed"),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "FTP: {e}"),
+            _ => f.write_str(&self.text().pt),
+        }
+    }
 }
 
 impl Error {
@@ -82,7 +114,7 @@ impl FtpClient {
             writer: w,
             peer,
         };
-        c.expect("conexão", &[220]).await?;
+        c.expect("CONNECT", &[220]).await?;
         let (code, text) = c.command("USER anonymous").await?;
         match code {
             230 => {}
@@ -105,7 +137,7 @@ impl FtpClient {
         let mut line = String::new();
         let n = timed(self.reader.read_line(&mut line)).await?;
         if n == 0 {
-            return Err(Error::Protocol("conexão fechada".into()));
+            return Err(Error::Closed);
         }
         tracing::debug!("ftp < {}", line.trim_end());
         let code = parse_code(&line)?;
@@ -120,7 +152,7 @@ impl FtpClient {
                 line.clear();
                 let n = timed(self.reader.read_line(&mut line)).await?;
                 if n == 0 {
-                    return Err(Error::Protocol("conexão fechada".into()));
+                    return Err(Error::Closed);
                 }
                 if line.starts_with(&end) {
                     break;
