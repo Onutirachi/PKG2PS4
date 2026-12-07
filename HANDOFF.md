@@ -3,7 +3,9 @@
 Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
-[specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
+- [Ajustes de interface: Title ID, armazenamento e espaço](specs/20261207-1925-ajustes-interface/spec.md) — em andamento
+
+Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
 
 ## Estado
