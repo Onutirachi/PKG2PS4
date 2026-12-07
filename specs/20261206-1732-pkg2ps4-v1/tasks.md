@@ -37,7 +37,6 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       (`server::jobs` + `server::worker`, testado com console simulado.)
 - [x] T033 Consulta de progresso no console (1 s) + progresso do lado do PC; eventos SSE.
       (`server::api` + `pkg2ps4 serve`; testado com SSE real e fumaça no Linux.)
-- [ ] T034 Manifesto JSON para PKG dividido. `[PS4]` para validar.
 
 ## Fase 4 — Biblioteca e instalado
 - [x] T040 Pastas da biblioteca: varredura, cache de metadados e ícones, atualização incremental.
@@ -81,4 +80,4 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [ ] T061 README, build de release (Windows e Linux), ícone do executável.
 - [ ] T062 Rodar a suíte de testes e um teste de fumaça do executável no Linux (WSL).
 
-Tarefas das mini-specs: [payload-reenvio](../20261207-0931-payload-reenvio/tasks.md), [fila-por-title-id](../20261207-0931-fila-por-title-id/tasks.md), [descoberta-ps4](../20261207-1103-descoberta-ps4/tasks.md), [redesenho-interface](../20261207-1136-redesenho-interface/tasks.md), [idiomas-pt-en](../20261207-1136-idiomas-pt-en/tasks.md), [revisao-design](../20261207-1136-revisao-design/tasks.md), [dlc-so-licenca](../20261207-1136-dlc-so-licenca/tasks.md), [visual-manifesto-de-carga](../20261207-1148-visual-manifesto-de-carga/tasks.md), [payload-porta-presa](../20261207-1309-payload-porta-presa/tasks.md).
+Tarefas das mini-specs: [payload-reenvio](../20261207-0931-payload-reenvio/tasks.md), [fila-por-title-id](../20261207-0931-fila-por-title-id/tasks.md), [descoberta-ps4](../20261207-1103-descoberta-ps4/tasks.md), [redesenho-interface](../20261207-1136-redesenho-interface/tasks.md), [idiomas-pt-en](../20261207-1136-idiomas-pt-en/tasks.md), [revisao-design](../20261207-1136-revisao-design/tasks.md), [dlc-so-licenca](../20261207-1136-dlc-so-licenca/tasks.md), [visual-manifesto-de-carga](../20261207-1148-visual-manifesto-de-carga/tasks.md), [payload-porta-presa](../20261207-1309-payload-porta-presa/tasks.md), [pkg-dividido-arquivo-unico](../20261207-1715-pkg-dividido-arquivo-unico/tasks.md).

@@ -4,6 +4,7 @@ Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
 - [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
+- [PKG dividido como um arquivo só](specs/20261207-1715-pkg-dividido-arquivo-unico/spec.md) — em andamento
 
 Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
