@@ -139,7 +139,7 @@ pub struct Job {
     pub title: String,
     /// Tipo para exibição (jogo, update, DLC…), em português (CLI).
     pub kind: String,
-    /// DLC só de licença (ainda não instalável, T035).
+    /// DLC só de licença (instala como DLC comum, T035).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub license: bool,
     /// Papel para ordenar (base → patch → DLC).

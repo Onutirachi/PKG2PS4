@@ -60,7 +60,7 @@ outra edição ligada ao jogo pelo PARAM.SFO.
     Os antigos `#biblioteca`, `#config`, `#fila`, `#instalando` são trocados pelos novos ao abrir;
   - lista mais calma: uma divisória só entre jogos (nenhuma entre arquivos), capas de 96 px (56 no
     celular) sem contorno, selos de tipo com fundo apagado da própria cor, e o Instalar **some** quando o
-    arquivo já está no PS4 (continua acinzentado com motivo quando falta o jogo base ou é DLC só licença);
+    arquivo já está no PS4 (continua acinzentado com motivo quando falta o jogo base; DLC só licença até o T035);
   - selo **BASE** no lugar de JOGO (o PKG base pode não ser um jogo);
   - nome do jogo **nunca vem de uma DLC**: grupo só com DLCs (jogo base fora da biblioteca e do PS4,
     como God of War Ragnarök CUSA34386, ou DLCs de outra região, como Spider-Man CUSA11993 × CUSA11995)

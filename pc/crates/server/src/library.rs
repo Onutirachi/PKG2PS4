@@ -52,7 +52,7 @@ pub struct LibraryItem {
     pub title: Option<String>,
     /// Tipo para mostrar ("Jogo", "Atualização", "DLC"…), em português (CLI).
     pub kind: Option<String>,
-    /// DLC só de licença (ainda não instalável, T035).
+    /// DLC só de licença (instala como DLC comum, T035).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub license: bool,
     pub role: Role,

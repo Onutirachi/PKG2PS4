@@ -83,7 +83,6 @@ const STRINGS = {
     'act.installN': { one: 'Instalar 1', other: 'Instalar os {n}' },
 
     // situação de um arquivo
-    'block.license': 'DLC só de licença: ainda não dá para instalar por aqui.',
     'block.installed': 'Já está no PS4 nesta versão.',
     'block.older': 'O PS4 tem uma versão mais nova.',
     'block.olderV': 'O PS4 tem uma versão mais nova (v{v}).',
@@ -97,7 +96,7 @@ const STRINGS = {
     'row.parts': { one: '{n} parte', other: '{n} partes' },
     'row.fw': 'Firmware mínimo do PS4',
     'tag.license': 'só licença',
-    'tag.licenseTitle': 'DLC só licença: não traz dados, libera conteúdo que já vem no jogo. Ainda não instala por aqui (o PS4 recusa pelo envio pela rede).',
+    'tag.licenseTitle': 'DLC só licença: não traz dados, libera conteúdo que já vem no jogo. No PS4 ela aparece sem nome e com ícone de interrogação (só com o jogo instalado): é normal, o console guarda só a licença.',
     'row.noBase': 'Sem o jogo base no PS4 nem indo para ele',
 
     // Biblioteca
@@ -279,7 +278,6 @@ const STRINGS = {
     'act.installAll': 'Install all',
     'act.installN': { one: 'Install 1', other: 'Install all {n}' },
 
-    'block.license': 'License-only DLC: it can’t be installed from here yet.',
     'block.installed': 'Already on the PS4 in this version.',
     'block.older': 'The PS4 has a newer version.',
     'block.olderV': 'The PS4 has a newer version (v{v}).',
@@ -293,7 +291,7 @@ const STRINGS = {
     'row.parts': { one: '{n} part', other: '{n} parts' },
     'row.fw': 'Minimum PS4 firmware',
     'tag.license': 'license only',
-    'tag.licenseTitle': 'License-only DLC: it carries no data and unlocks content already in the game. It can’t be installed from here yet (the PS4 refuses it over the network).',
+    'tag.licenseTitle': 'License-only DLC: it carries no data and unlocks content already in the game. On the PS4 it shows up without a name and with a question-mark icon (only with the game installed): that’s normal, the console keeps only the license.',
     'row.noBase': 'No base game on the PS4 or on its way',
 
     'lib.add': 'Add files',

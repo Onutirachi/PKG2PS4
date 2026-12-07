@@ -41,7 +41,7 @@ e baixa as partes sozinho (é o que o flatz faz). Nosso PC pode servir esse mani
 | Código | Significado |
 |---|---|
 | 0x80990001 | BGFT já iniciado → ok |
-| 0x80990004 | argumento inválido (visto com DLC só-licença) |
+| 0x80990004 | argumento inválido (visto com DLC só-licença registrada como `PS4AL`; §18) |
 | 0x80990015 | já existe tarefa antiga (falha/fila) do mesmo conteúdo → unregister ou apagar em Notificações > Downloads |
 | 0x80990019 | tarefa não existe |
 | 0x80990039, 0x80A30026, 0x80990085 | espaço insuficiente |
@@ -358,3 +358,30 @@ device-discovery-protocol-version:00020020
   de origem fixa (12987) para o usuário liberar.
 - Pode falhar com isolamento de clientes no roteador ou se o broadcast sair pela placa errada (VPN,
   Hyper-V).
+
+## 18. DLC só licença (AL) e o índice de licenças (T035, 2026-12-07)
+- **Resultado: `PS4AC` serve; só licença é o normal.** O Package Installer do GoldHEN (Debug Settings,
+  PKG em `/data/pkg`, que ele lê) instalando o Preorder Armor do GoW Ragnarök (AL nunca antes no
+  console, com título e ícone no PKG) gravou só `GOWRAGNAROKPREOR` no `.idx` e a notificação
+  concluída: nada em `addcont`, `addcont.db` ou `appmeta`. Igual ao nosso `PS4AC`.
+- Antes disso parecia defeito: fica só a licença; o add-on aparece no PS4 sem nome e com ícone "?"
+  (falta a linha do `addcont.db` e o `icon0.png` em `/user/appmeta/addcont/<TID>/<rótulo>/`, que as
+  DLCs com dados têm). Os três add-ons de teste (SotC LifeSword, CoD BO2 Season Pass e Cosmetic Pack)
+  ficaram assim no console.
+- A referência (payload RPI do PS4-rPKG, `{"type":"direct"}`, que decide os parâmetros sozinho) também
+  recusa a LifeSword com 0x80990004 ("Failed to register package"). O bônus do GTA que o usuário instalou
+  por ela é DLC com dados (0x1B), não AL.
+- Os add-ons quebrados não se apagam sozinhos no PS4: só apagando o jogo inteiro (usuário).
+- `sceBgftServiceIntDebugDownloadRegisterPkg` com `PS4AL` → 0x80990006. `sceAppInstUtilInstallByPackage`
+  não existe por nome no `libSceAppInstUtil.sprx` do 11.00 (dlsym nulo).
+- Registro pelo BGFT com `package_type` `PS4AL` → 0x80990004 na hora do registro (3 de 3 PKGs AL).
+  O mesmo PKG com `PS4AC` → aceito, o console baixa (GETs normais com `downloadId`), bits finais 0x1D3,
+  `notification.db` com `state=3&runstate=4` (igual às DLCs com dados).
+- Onde fica: **não** cria `/user/addcont/<TID>/<rótulo>` e não entra em `addcont.db`. Entra em
+  `/user/license/free<prefixo>.idx` e `.rif` (o `.rif` cresce 1 KB por entrada). Fake PKG usa o nome
+  `free…`; não sabemos o nome com licença de verdade.
+- Formato do `.idx` (little-endian): `ridx`, u32 quantidade de entradas em 4, 1 byte, prefixo do
+  content ID (`EP9000-CUSA08809_00`) em 9; entradas de 48 bytes a partir de 0x20: rótulo (16 bytes),
+  u64 posição no `.rif` (0x400·n), u64 tamanho (0x400), u64 1, zeros. Uma entrada por conteúdo: jogo e
+  cada DLC (com dados ou não). Tamanho = 32 + 48·n.
+- Prefixo sem jogo (DLC de outra edição, CUSA11993 com o jogo CUSA11995): o `.idx` só tem as DLCs.

@@ -3,10 +3,7 @@
 Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
-- [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
-- [PKG dividido como um arquivo só](specs/20261207-1715-pkg-dividido-arquivo-unico/spec.md) — em andamento
-
-Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
+[specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
 
 ## Estado
@@ -14,7 +11,7 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030–T033, T040–T044, T036, T050–T056, T058, T059.
+- Feito: T001, T002, T010–T014, T020–T025, T030–T036, T040–T044, T050–T056, T058, T059.
 - Payload 0.2.2 no console (12850): 1 thread de escuta + 4 de trabalho, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
@@ -33,11 +30,21 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
 ## Próximo passo
 - **T031 feito** (spec, Decisões 2026-12-07 T031): `ps4::console::ensure_payload_on` com `Ports`
   escolhidas; testes de ponta a ponta com BinLoader e payload simulados.
-- **T034 feito no PC, falta o console** (spec, Decisões 2026-12-07 T034): PKG dividido vai como **um
-  arquivo só** (decisão do usuário, no lugar do manifesto CDN): `ServedFile.parts`, Range atravessando
-  as partes, worker reabre pelas partes (`pkg2ps4_pkg::parts_on_disk`), `pkg2ps4 install` aceita `_0`.
-  Para validar: copiar um PKG pequeno (DLC) para uma pasta de teste, dividir em `X_0.pkg`/`X_1.pkg`
-  (divisão crua de bytes) e instalar pela página ou por `pkg2ps4 install`.
+- **T034 validado no console** (spec, Decisões 2026-12-07 T034): PKG dividido vai como **um arquivo
+  só**; a DLC Turf Wars do Spider-Man (1,89 GB) dividida em `_0`/`_1` num ponto ímpar instalou. As
+  partes de teste em `D:\PKG2PS4-teste` ficaram para o usuário apagar (a trava do Claude Code
+  barra `rm -rf` na raiz do disco).
+- **T035 feito** (spec, Decisões 2026-12-07 T035; research §18): DLC só licença vai como `PS4AC` e o
+  console grava só a licença (add-on sem nome e com "?", e só com o jogo instalado). Parecia defeito e
+  chegou a ser desfeito, mas o Package Installer do GoldHEN faz igual com um AL limpo (GoW Ragnarök),
+  então voltou. Varredura lê `/user/license`; dica do selo avisa do "?". Falta você conferir dentro
+  de um jogo que o conteúdo liberou (ex.: Season Pass no CoD BO2). O SotC foi apagado pelo usuário
+  (reinstalar a base e o patch quando quiser). O payload RPI da referência pode estar rodando na 12800
+  até o PS4 desligar.
+- Builds de teste: `target/t054/` tem regra no Firewall do Windows (o `target/t034/` não): compilar lá
+  com `--target-dir target/t054` evita a janela do firewall (t034/t056/t057 apagados; `target/debug` é o do
+  `serve` aberto). Porta 12860 é do `serve` aberto: `install`
+  avulso com `--port 12880`.
 - **T054 feito** (spec, Decisões 2026-12-07 T054): "Procurar PS4" nas Configurações (lista com nome, IP,
   FW, Ligado/Em repouso, Usar este); sem IP salvo a página procura sozinha e a faixa do topo oferece
   "Usar este"; o `serve` guarda `host-id`/nome e troca o IP sozinho quando o console some e reaparece
@@ -77,12 +84,10 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   falhas em `failures.log` na pasta de dados. Não reproduzido: o `accept` falhar e o socket ser refeito
   (queda do Wi-Fi); quando acontecer, conferir no log do payload "socket de escuta refeito" sem
   EADDRINUSE. O `serve` (debug) aberto desde as 13:33 embute a 0.2.1: reabrir com o build novo.
-- T035 novo: DLC só licença (AL) recusada com 0x80990004 (Shadow of the Colossus LifeSword); testar
-  cópia por FTP + instalação local. Precisa do console.
 - T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente
   do navegador (janela em primeiro plano como dona; `unsafe_code` agora `deny` com `allow` local).
-- **Próximo**: com o console à mão, validar o T034 (PKG dividido), o T035 (DLC só licença) e o T060
-  (aceite). Sem console: T061 (README, release, ícone) e T062.
+- **Próximo**: T060 (aceite, com você na tela e o console). Sem console: T061 (README, release, ícone) e
+  T062.
 - Python no Windows: gravar com `newline=''` (senão vira CRLF).
 - Linux: mandar o tar por um `ssh … "cat > /tmp/pc.tgz"` separado e só depois rodar o script com
   `bash -s` (os dois no mesmo stdin = código não chega). Em `~/pkg2ps4-build/src/` fica o **conteúdo** de

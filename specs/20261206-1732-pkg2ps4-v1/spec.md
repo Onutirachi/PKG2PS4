@@ -265,10 +265,10 @@ Mudanças que não estavam no plano inicial, cada uma com spec própria:
 - [Redesenho da interface](../20261207-1136-redesenho-interface/spec.md) — concluída
 - [Interface em pt-BR e inglês](../20261207-1136-idiomas-pt-en/spec.md) — concluída
 - [Revisão de design da interface](../20261207-1136-revisao-design/spec.md) — concluída
-- [DLC só licença](../20261207-1136-dlc-so-licenca/spec.md) — em andamento
+- [DLC só licença](../20261207-1136-dlc-so-licenca/spec.md) — concluída
 - [Direção visual “Manifesto de carga”](../20261207-1148-visual-manifesto-de-carga/spec.md) — concluída
 - [Payload preso sem porta (EADDRINUSE)](../20261207-1309-payload-porta-presa/spec.md) — concluída
-- [PKG dividido como um arquivo só](../20261207-1715-pkg-dividido-arquivo-unico/spec.md) — em andamento
+- [PKG dividido como um arquivo só](../20261207-1715-pkg-dividido-arquivo-unico/spec.md) — concluída
 
 ## Console de teste
 - PS4 no firmware **11.00**, GoldHEN **2.4b18.x** (usuário acha que b18.14, reinjetado em 2026-12-07), via modchip Lucyfox (PPPwn), injeção ~15 min; **PS4 Slim**.

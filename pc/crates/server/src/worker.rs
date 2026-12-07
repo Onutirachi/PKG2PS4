@@ -205,12 +205,14 @@ impl Console for Ps4Console {
 }
 
 /// Tipo de pacote para o BGFT e se é patch.
+///
+/// DLC só licença (AL) vai como `PS4AC`: com `PS4AL` o console recusa o registro (0x80990004); com
+/// `PS4AC` ele baixa e grava a licença em `/user/license` (T035, conferido no 11.00).
 pub fn install_params(file: &PkgFile) -> (&'static str, bool) {
     let h = &file.info.header;
     let is_patch = file.info.kind == PkgKind::Patch || h.has_patch_flags();
     let t = match h.content_type {
-        header::CONTENT_TYPE_AC => "PS4AC",
-        header::CONTENT_TYPE_AL => "PS4AL",
+        header::CONTENT_TYPE_AC | header::CONTENT_TYPE_AL => "PS4AC",
         header::CONTENT_TYPE_DP => "PS4DP",
         _ => "PS4GD",
     };
@@ -1107,6 +1109,26 @@ mod tests {
         assert_eq!(j.state, JobState::Transferring);
         assert!((j.progress.percent - 50.0).abs() < 0.01);
         assert_eq!(s.console.0.lock().installs.len(), 1, "não reinstala");
+    }
+
+    #[test]
+    fn license_only_dlc_registers_as_ac() {
+        // Com PS4AL o console recusa (0x80990004); com PS4AC instala a licença (T035).
+        let dir = tempfile::tempdir().unwrap();
+        let cid = "UP0001-CUSA00001_00-SOLICENCA0000001";
+        let sfo = SfoBuilder::new()
+            .text("CONTENT_ID", cid)
+            .text("CATEGORY", "ac")
+            .build();
+        let pkg = PkgBuilder::new(cid)
+            .sfo(sfo)
+            .content_type(header::CONTENT_TYPE_AL)
+            .build();
+        let path = dir.path().join("lic.pkg");
+        std::fs::write(&path, pkg).unwrap();
+        let file = PkgFile::open(&path).unwrap();
+        assert_eq!(file.info.kind, PkgKind::DlcLicense);
+        assert_eq!(install_params(&file), ("PS4AC", false));
     }
 
     #[tokio::test]

@@ -39,6 +39,46 @@ pub const ROOTS: [(&str, Storage); 2] = [
 ];
 /// Ícones dos jogos (sempre no interno).
 pub const APPMETA: &str = "/user/appmeta";
+/// Licenças (sempre no interno): um `.idx` por prefixo de content ID, com uma entrada por conteúdo
+/// (jogo e cada DLC). A DLC só licença não cria pasta em `addcont`: só aparece aqui (T035).
+pub const LICENSE: &str = "/user/license";
+
+/// Cabeçalho do `.idx` de licenças: `ridx`, quantidade de entradas (u32 LE em 4), prefixo do content
+/// ID (em 9, 19 bytes). Entradas de 48 bytes a partir de 0x20, cada uma começando pelo rótulo (16).
+const LICENSE_HEADER_LEN: u64 = 0x20;
+const LICENSE_ENTRY_LEN: u64 = 48;
+
+/// Quantas entradas um `.idx` desse tamanho tem.
+fn license_entries(size: u64) -> u64 {
+    size.saturating_sub(LICENSE_HEADER_LEN) / LICENSE_ENTRY_LEN
+}
+
+/// Lê um `.idx` de licenças: prefixo do content ID (`EP9000-CUSA08809_00`) e rótulos das entradas.
+pub fn parse_license_index(data: &[u8]) -> Option<(String, Vec<String>)> {
+    if data.len() < LICENSE_HEADER_LEN as usize || &data[..4] != b"ridx" {
+        return None;
+    }
+    let count = u32::from_le_bytes(data[4..8].try_into().ok()?) as usize;
+    let text = |b: &[u8]| {
+        let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+        let s = std::str::from_utf8(&b[..end]).ok()?;
+        (!s.is_empty() && s.bytes().all(|c| c.is_ascii_graphic())).then(|| s.to_owned())
+    };
+    let prefix = text(&data[9..LICENSE_HEADER_LEN as usize])?;
+    let labels = (0..count)
+        .map_while(|i| {
+            let at = LICENSE_HEADER_LEN as usize + i * LICENSE_ENTRY_LEN as usize;
+            data.get(at..at + 16)
+        })
+        .filter_map(text)
+        .collect();
+    Some((prefix, labels))
+}
+
+/// Title ID de um prefixo de content ID (`EP9000-CUSA08809_00` → `CUSA08809`).
+fn prefix_title_id(prefix: &str) -> Option<&str> {
+    prefix.get(7..16).filter(|t| is_title_id(t))
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstalledItem {
@@ -282,10 +322,112 @@ pub async fn scan(
             addcont,
         });
     }
+    let licenses = scan_licenses(ftp, &items, &game_icon).await?;
+    items.extend(licenses);
     // Some do cache o que não está mais no console.
     let present: HashSet<&str> = items.iter().map(|i| i.pkg_path.as_str()).collect();
     cache.retain(|path, _| present.contains(path.as_str()));
     Ok(items)
+}
+
+/// DLCs só licença: entradas dos `.idx` de licença sem jogo nem pasta em `addcont` correspondentes.
+///
+/// Só olha os `.idx` de Title IDs com jogo instalado (ou de outra edição que o jogo aceita) e só lê
+/// os que têm mais entradas do que o jogo e as DLCs já achadas: na maioria das varreduras, nenhum.
+async fn scan_licenses(
+    ftp: &mut FtpClient,
+    items: &[InstalledItem],
+    game_icon: &impl Fn(&str) -> Option<String>,
+) -> Result<Vec<InstalledItem>, ftp::Error> {
+    let games: Vec<&InstalledItem> = items
+        .iter()
+        .filter(|i| i.kind == InstalledKind::Game)
+        .collect();
+    // Title ID da licença → jogo instalado que a usa (o próprio ou o que aceita a outra edição).
+    let mut owner: HashMap<&str, &str> = HashMap::new();
+    for g in &games {
+        for t in g.addcont.iter().flatten() {
+            owner.entry(t.as_str()).or_insert(&g.title_id);
+        }
+    }
+    for g in &games {
+        owner.insert(&g.title_id, &g.title_id);
+    }
+    // Jogo ilegível: não se sabe o rótulo dele, então o .idx dele não é lido.
+    let unreadable: HashSet<&str> = games
+        .iter()
+        .filter(|g| g.content_id.is_none())
+        .map(|g| g.title_id.as_str())
+        .collect();
+    let mut known: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for i in items.iter().filter(|i| i.kind != InstalledKind::Patch) {
+        if let Some((prefix, label)) = i.content_id.as_deref().and_then(|c| c.split_at_checked(19))
+        {
+            known
+                .entry(prefix)
+                .or_default()
+                .insert(label.trim_start_matches('-'));
+        }
+    }
+
+    let mut out = Vec::new();
+    for f in list_or_empty(ftp, LICENSE).await? {
+        let Some(stem) = f.name.strip_suffix(".idx") else {
+            continue;
+        };
+        if f.is_dir || stem.len() < 19 {
+            continue;
+        }
+        let prefix = &stem[stem.len() - 19..];
+        let Some(tid) = prefix_title_id(prefix) else {
+            continue;
+        };
+        let Some(&game) = owner.get(tid) else {
+            continue;
+        };
+        if unreadable.contains(tid) {
+            continue;
+        }
+        let have = known.get(prefix);
+        if license_entries(f.size) <= have.map_or(0, |s| s.len() as u64) {
+            continue;
+        }
+        let path = format!("{LICENSE}/{}", f.name);
+        let data = match ftp.read_range(&path, 0, f.size as usize).await {
+            Ok(d) => d,
+            Err(e @ ftp::Error::Reply { .. }) => {
+                tracing::debug!("licença {path} ilegível: {e}");
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let Some((read_prefix, labels)) = parse_license_index(&data) else {
+            continue;
+        };
+        if read_prefix != prefix {
+            continue;
+        }
+        for label in labels {
+            if have.is_some_and(|s| s.contains(label.as_str())) {
+                continue;
+            }
+            out.push(InstalledItem {
+                kind: InstalledKind::Dlc,
+                storage: Storage::Internal,
+                title_id: tid.to_owned(),
+                content_id: Some(format!("{prefix}-{label}")),
+                pkg_path: format!("{path}#{label}"),
+                dlc_label: Some(label),
+                title: None,
+                version: None,
+                size: 0,
+                icon_path: game_icon(game),
+                error: None,
+                addcont: None,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Tipo do PKG do PC equivalente ao instalado (para comparar).
@@ -411,6 +553,113 @@ mod tests {
         let mut ftp = FtpClient::connect(addr).await.unwrap();
         let meta = read_pkg_meta(&mut ftp, "/a.pkg").await.unwrap();
         assert_eq!(meta.version.as_deref(), Some("02.00"));
+    }
+
+    /// `.idx` de licenças como o console grava.
+    fn license_idx(prefix: &str, labels: &[&str]) -> Vec<u8> {
+        let mut d = b"ridx".to_vec();
+        d.extend_from_slice(&(labels.len() as u32).to_le_bytes());
+        d.push(1);
+        d.extend_from_slice(prefix.as_bytes());
+        d.resize(0x20, 0);
+        for (i, l) in labels.iter().enumerate() {
+            let mut e = l.as_bytes().to_vec();
+            e.resize(16, 0);
+            e.extend_from_slice(&(0x400 * (i as u64 + 1)).to_le_bytes());
+            e.extend_from_slice(&0x400u64.to_le_bytes());
+            e.extend_from_slice(&1u64.to_le_bytes());
+            e.resize(48, 0);
+            d.extend_from_slice(&e);
+        }
+        d
+    }
+
+    #[test]
+    fn parses_license_index() {
+        let d = license_idx(
+            "EP9000-CUSA08809_00",
+            &["SOTC0000000000EU", "LIFESWORD0000001"],
+        );
+        assert_eq!(d.len(), 128);
+        assert_eq!(license_entries(d.len() as u64), 2);
+        let (prefix, labels) = parse_license_index(&d).unwrap();
+        assert_eq!(prefix, "EP9000-CUSA08809_00");
+        assert_eq!(labels, ["SOTC0000000000EU", "LIFESWORD0000001"]);
+        assert_eq!(prefix_title_id(&prefix), Some("CUSA08809"));
+        assert!(parse_license_index(b"lixo").is_none());
+    }
+
+    #[tokio::test]
+    async fn license_only_dlc_comes_from_license_index() {
+        const P: &str = "UP0001-CUSA00001_00";
+        let files = vec![
+            (
+                "/user/app/CUSA00001/app.pkg".into(),
+                pkg(GAME, "gd", "01.00", 0),
+            ),
+            (
+                "/user/addcont/CUSA00001/BONUS00000000000/ac.pkg".into(),
+                pkg("UP0001-CUSA00001_00-BONUS00000000000", "ac", "", 0),
+            ),
+            ("/user/appmeta/CUSA00001/icon0.png".into(), vec![0; 3]),
+            // Jogo, DLC com dados e uma só licença.
+            (
+                format!("/user/license/free{P}.idx"),
+                license_idx(
+                    P,
+                    &["GAME000000000001", "BONUS00000000000", "SOLICENCA0000001"],
+                ),
+            ),
+            (format!("/user/license/free{P}.rif"), vec![0; 4096]),
+            // Jogo não instalado: ignorado.
+            (
+                "/user/license/freeUP0001-CUSA00009_00.idx".into(),
+                license_idx(
+                    "UP0001-CUSA00009_00",
+                    &["OUTRO00000000001", "DLC0000000000001"],
+                ),
+            ),
+        ];
+        let addr = ftp_fake::serve(files).await;
+        let mut ftp = FtpClient::connect(addr).await.unwrap();
+        let items = scan(&mut ftp, &mut MetaCache::new()).await.unwrap();
+
+        let dlcs: Vec<_> = items
+            .iter()
+            .filter(|i| i.kind == InstalledKind::Dlc)
+            .collect();
+        assert_eq!(dlcs.len(), 2, "{items:#?}");
+        let lic = dlcs[1];
+        assert_eq!(
+            lic.content_id.as_deref(),
+            Some("UP0001-CUSA00001_00-SOLICENCA0000001")
+        );
+        assert_eq!(lic.title_id, "CUSA00001");
+        assert_eq!(lic.dlc_label.as_deref(), Some("SOLICENCA0000001"));
+        assert_eq!(lic.version, None);
+        assert_eq!(
+            lic.icon_path.as_deref(),
+            Some("/user/appmeta/CUSA00001/icon0.png")
+        );
+    }
+
+    #[tokio::test]
+    async fn license_index_not_read_when_nothing_is_missing() {
+        // Uma entrada (o jogo) e o jogo instalado: nada a procurar, mesmo com um rótulo diferente.
+        let files = vec![
+            (
+                "/user/app/CUSA00001/app.pkg".into(),
+                pkg(GAME, "gd", "01.00", 0),
+            ),
+            (
+                "/user/license/freeUP0001-CUSA00001_00.idx".into(),
+                license_idx("UP0001-CUSA00001_00", &["NAOLIDO000000001"]),
+            ),
+        ];
+        let addr = ftp_fake::serve(files).await;
+        let mut ftp = FtpClient::connect(addr).await.unwrap();
+        let items = scan(&mut ftp, &mut MetaCache::new()).await.unwrap();
+        assert_eq!(items.len(), 1, "{items:#?}");
     }
 
     #[test]

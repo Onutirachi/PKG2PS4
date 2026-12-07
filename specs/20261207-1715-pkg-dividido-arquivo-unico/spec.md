@@ -1,6 +1,6 @@
 # PKG dividido como um arquivo só
 
-Status: em andamento · Criada: 2026-12-07 17:15 (-03:00)
+Status: concluída · Criada: 2026-12-07 17:15 (-03:00)
 Parte da [v1](../20261206-1732-pkg2ps4-v1/spec.md) · Pesquisa de apoio: [research.md](../20261206-1732-pkg2ps4-v1/research.md)
 
 ## O quê e por quê
@@ -14,6 +14,9 @@ atravessando as partes; o console recebe um PKG comum, caminho já validado com 
 - Ao reabrir o `serve`, o item acha as partes de novo.
 
 ## Decisões
+- 2026-12-07 (T034): **validado no console**: DLC "Turf Wars" do Spider-Man (1,89 GB) dividida à mão em
+  `_0`/`_1` num ponto ímpar (1 000 012 345 bytes), instalada por `pkg2ps4 install` em 69 s (31–42 MB/s,
+  3 conexões), sem erro, e aparece instalada (1,89 GB) na varredura.
 - 2026-12-07 (T034): **PKG dividido vai como um arquivo só, não por manifesto CDN** (escolha do usuário).
   O formato do manifesto (`packageDigest`, `hashValue` de cada parte) nunca foi conferido num console, e
   o caminho de um arquivo grande por URL única já está validado (CoD 32,5 GB, Crash 22,7 GB). O

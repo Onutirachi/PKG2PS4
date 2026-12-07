@@ -22,7 +22,7 @@ por arquivo com regras de bloqueio, e a fila sem o mesmo arquivo duas vezes.
   - sem caixas de seleção: botão grande **Instalar tudo** (por jogo e no topo da lista, para o que
     estiver filtrado) e um botão **Instalar** menor em cada item, acinzentado (com o motivo na dica)
     quando o jogo base não está instalado nem na fila, quando a versão instalada é igual ou mais nova, ou
-    quando o tipo não é instalável ainda (DLC só licença, T035). O que já está instalado no console não
+    quando o tipo não é instalável ainda (DLC só licença; bloqueio retirado no T035). O que já está instalado no console não
     pode ser reenviado;
   - patches do PS4 são cumulativos (o 1.02 já traz o 1.01), então não há trava por "patch anterior";
     entre vários patches do mesmo jogo, "Instalar tudo" manda só o mais novo;
@@ -45,7 +45,7 @@ por arquivo com regras de bloqueio, e a fila sem o mesmo arquivo duas vezes.
     Cancelar, Tirar, Tentar de novo). Item concluído some da linha (o selo Instalado já diz). Item da
     fila cujo arquivo saiu da biblioteca aparece no filtro Instalando e em Todos;
   - Instalar acinzentado continua clicável: mostra o motivo num aviso (dica não aparece no celular).
-    Bloqueios: já instalado nesta versão, versão mais nova no PS4, DLC só licença, sem jogo base (a não
+    Bloqueios: já instalado nesta versão, versão mais nova no PS4, DLC só licença (até o T035), sem jogo base (a não
     ser que o jogo base vá no mesmo "Instalar tudo"). Sem leitura do console, nada é bloqueado;
   - "Instalar tudo" do grupo aparece com 2 ou mais PKGs a mandar; o do topo pede confirmação quando são
     vários e some no filtro Instalando, onde fica "Limpar terminados";

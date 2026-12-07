@@ -196,7 +196,6 @@ const olderText = (v) => (v ? t('block.olderV', { v }) : t('block.older'));
 // Pode ir para a fila? `baseComing`: o jogo base vai no mesmo envio.
 // Devolve null (pode) ou o motivo de não poder.
 function blockReason(it, baseComing = false) {
-  if (it.license) return t('block.license');
   const st = S.badges[it.id];
   switch (st?.badge) {
     case 'installed': return t('block.installed');
@@ -651,6 +650,8 @@ function renderInstalled() {
   const groupTid = (it) => (!gameTids.has(it.title_id) && hostOf.get(it.title_id)) || it.title_id;
   const groups = groupBy(visible, groupTid);
   const versions = installedVersions();
+  // DLC só licença no console não tem PKG para dar o nome: usa o do PKG da biblioteca, se houver.
+  const libTitle = new Map(S.library.items.filter((it) => it.content_id && it.title).map((it) => [it.content_id, it.title]));
   const blocks = [...groups.entries()].map(([tid, items]) => {
     const inf = info.get(tid) || {};
     items.sort((a, b) => ROLE_ORDER[INSTALLED_ROLE[a.kind]] - ROLE_ORDER[INSTALLED_ROLE[b.kind]] || (a.title || '').localeCompare(b.title || '', LOCALE));
@@ -672,9 +673,12 @@ function renderInstalled() {
     <ul class="rows">${g.items.map((it) => {
       const role = INSTALLED_ROLE[it.kind] || 'other';
       const sub = tx(it.error) || it.content_id || it.pkg_path;
-      const tags = [t(it.storage === 'external' ? 'ps4.external' : 'ps4.internal'), sizeTag(it.size)];
+      // Só licença: vem do índice de licenças do console (`/user/license/…idx#RÓTULO`), sem tamanho.
+      const lic = it.pkg_path.startsWith('/user/license/');
+      const tags = [t(it.storage === 'external' ? 'ps4.external' : 'ps4.internal'), lic ? licTag({ license: true }) : sizeTag(it.size)];
+      const name = it.title || libTitle.get(it.content_id) || it.dlc_label || 'DLC';
       return `<li class="row bare${it.error ? ' err' : ''}" title="${esc(it.pkg_path)}">
-        <div class="name">${fileLine(role, it.title || it.dlc_label || 'DLC', it.version, tags)}
+        <div class="name">${fileLine(role, name, it.version, tags)}
           <div class="sub">${esc(sub)}</div></div>
       </li>`;
     }).join('')}</ul></div>

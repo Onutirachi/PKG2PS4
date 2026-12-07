@@ -43,7 +43,7 @@ pt-BR e inglês, no computador e no celular, seguida de rodadas de ajustes decid
   - selo de **tamanho por último, em amarelo claro** (`--tag-size`, distinto do `--warn`);
   - **selo "SÓ LICENÇA"** na DLC só licença (tipo de conteúdo 0x1C no cabeçalho do PKG, campo `license`:
     confiável, não é palpite pelo tamanho). Continua sendo DLC (selo DLC antes); a dica explica que não
-    traz dados e que ainda não instala por aqui (T035);
+    traz dados (a parte "ainda não instala por aqui" saiu no T035);
   - espaço de 4 px entre os arquivos (o realce do "Instalar os N" não grudava mais as linhas);
   - situação em 14 px, marcador de 10 px com canto de 3 px; **"Não instalado" e "Depois da base" com
     marcador cheio cinza** (o vazado saiu);

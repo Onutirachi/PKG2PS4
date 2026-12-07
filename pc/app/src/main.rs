@@ -304,7 +304,10 @@ async fn installed(ip: IpAddr, json: bool) -> anyhow::Result<()> {
             i.title_id,
             i.version.as_deref().unwrap_or("?"),
             i.size as f64 / 1e9,
-            i.title.as_deref().unwrap_or("?"),
+            i.title
+                .as_deref()
+                .or(i.content_id.as_deref())
+                .unwrap_or("?"),
             i.error
                 .as_ref()
                 .map(|e| format!("  [erro: {e}]"))
