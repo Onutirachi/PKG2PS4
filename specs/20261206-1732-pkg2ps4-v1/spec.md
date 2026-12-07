@@ -154,7 +154,7 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 ## Mini-specs desta versão
 Mudanças que não estavam no plano inicial, cada uma com spec própria:
 - [Política de reenvio do payload](../20261207-0931-payload-reenvio/spec.md) — concluída
-- [Fila e interface agrupadas por Title ID](../20261207-0931-fila-por-title-id/spec.md) — em andamento
+- [Fila e interface agrupadas por Title ID](../20261207-0931-fila-por-title-id/spec.md) — concluída
 
 ## Console de teste
 - PS4 no firmware **11.00**, GoldHEN **2.4b18.x** (usuário acha que b18.14, reinjetado em 2026-12-07), via modchip Lucyfox (PPPwn), injeção ~15 min; **PS4 Slim**.

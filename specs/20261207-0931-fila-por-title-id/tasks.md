@@ -2,4 +2,5 @@
 
 Legenda: `[PS4]` = precisa do console. Numeração única no projeto.
 
-- [ ] T044 Fila ordena ao adicionar: agrupa por Title ID, base → patch → DLC; aviso "jogo base ausente".
+- [x] T044 Fila ordena ao adicionar: agrupa por Title ID, base → patch → DLC; aviso "jogo base ausente".
+      (`jobs::Role`, `Job::base_missing`, evento `order`; falta o T042 chamar `set_installed_bases`.)

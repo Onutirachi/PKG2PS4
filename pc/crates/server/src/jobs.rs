@@ -4,6 +4,7 @@
 //! por eventos. Quem avança os estados é o [`crate::worker::Worker`]; a fila só guarda, valida pedidos
 //! do usuário e salva.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -68,6 +69,39 @@ impl JobState {
     }
 }
 
+/// Papel do PKG dentro do jogo, para ordenar a fila (base → patch → DLC).
+///
+/// Vem do `CATEGORY` do PARAM.SFO (via [`pkg2ps4_pkg::PkgKind`]), nunca do nome do arquivo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Jogo ou aplicativo base.
+    Base,
+    Patch,
+    /// DLC com dados ou só licença.
+    Dlc,
+    /// Desconhecido: não é agrupado nem gera aviso.
+    #[default]
+    Other,
+}
+
+impl Role {
+    pub fn from_kind(kind: pkg2ps4_pkg::PkgKind) -> Self {
+        use pkg2ps4_pkg::PkgKind as K;
+        match kind {
+            K::Game | K::App => Self::Base,
+            K::Patch => Self::Patch,
+            K::Dlc | K::DlcLicense => Self::Dlc,
+            K::Other => Self::Other,
+        }
+    }
+
+    /// Depende do jogo base instalado.
+    pub fn needs_base(self) -> bool {
+        matches!(self, Self::Patch | Self::Dlc)
+    }
+}
+
 /// Pedido do usuário que o worker aplica no console na próxima volta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -104,6 +138,12 @@ pub struct Job {
     pub title: String,
     /// Tipo para exibição (jogo, update, DLC…).
     pub kind: String,
+    /// Papel para ordenar (base → patch → DLC).
+    #[serde(default)]
+    pub role: Role,
+    /// Update/DLC cujo jogo base não está instalado nem na fila (aviso; o item segue na fila).
+    #[serde(default)]
+    pub base_missing: bool,
     #[serde(default)]
     pub version: Option<String>,
     pub size: u64,
@@ -137,6 +177,7 @@ pub struct NewJob {
     pub title_id: Option<String>,
     pub title: String,
     pub kind: String,
+    pub role: Role,
     pub version: Option<String>,
     pub size: u64,
 }
@@ -156,6 +197,7 @@ impl NewJob {
             title_id: info.title_id().map(str::to_owned),
             title,
             kind: info.kind.label().to_owned(),
+            role: Role::from_kind(info.kind),
             version: info.version().map(str::to_owned),
             size: file.total_size(),
         }
@@ -166,8 +208,16 @@ impl NewJob {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
-    Job { job: Box<Job> },
-    Removed { id: String },
+    Job {
+        job: Box<Job>,
+    },
+    Removed {
+        id: String,
+    },
+    /// A ordem da fila mudou (item inserido no meio): ids de todos os itens, na ordem.
+    Order {
+        ids: Vec<String>,
+    },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -197,8 +247,64 @@ struct StateFile {
 
 struct Inner {
     jobs: Vec<Job>,
+    /// Title IDs com o jogo base instalado no console (vem da varredura do instalado).
+    installed_bases: HashSet<String>,
     dirty: bool,
     last_save: Instant,
+}
+
+impl Inner {
+    /// Onde entra um item novo: no grupo do seu Title ID entre os que esperam na fila, na ordem
+    /// base → patch → DLC; sem grupo, no fim.
+    fn insert_pos(&self, title_id: Option<&str>, role: Role) -> usize {
+        let end = self.jobs.len();
+        let Some(tid) = title_id else { return end };
+        if role == Role::Other {
+            return end;
+        }
+        let same = |j: &Job| {
+            j.state == JobState::Queued
+                && j.role != Role::Other
+                && j.title_id.as_deref() == Some(tid)
+        };
+        if let Some(p) = self.jobs.iter().position(|j| same(j) && j.role > role) {
+            return p;
+        }
+        self.jobs.iter().rposition(same).map_or(end, |p| p + 1)
+    }
+
+    /// Recalcula o aviso "jogo base ausente" dos itens não terminados; devolve os que mudaram.
+    ///
+    /// O jogo base conta como presente se está instalado ou se há um item base do mesmo Title ID
+    /// na fila (esperando, em andamento ou concluído).
+    fn refresh_base_missing(&mut self) -> Vec<Job> {
+        let mut bases: HashSet<&str> = self.installed_bases.iter().map(String::as_str).collect();
+        for j in &self.jobs {
+            if j.role == Role::Base && !matches!(j.state, JobState::Failed | JobState::Cancelled) {
+                if let Some(t) = j.title_id.as_deref() {
+                    bases.insert(t);
+                }
+            }
+        }
+        let missing: Vec<bool> = self
+            .jobs
+            .iter()
+            .map(|j| {
+                j.role.needs_base() && j.title_id.as_deref().is_none_or(|t| !bases.contains(t))
+            })
+            .collect();
+        let mut changed = Vec::new();
+        for (j, m) in self.jobs.iter_mut().zip(missing) {
+            if !j.state.is_final() && j.base_missing != m {
+                j.base_missing = m;
+                changed.push(j.clone());
+            }
+        }
+        if !changed.is_empty() {
+            self.dirty = true;
+        }
+        changed
+    }
 }
 
 pub struct Queue {
@@ -260,6 +366,7 @@ impl Queue {
         Self {
             inner: Mutex::new(Inner {
                 jobs,
+                installed_bases: HashSet::new(),
                 dirty: false,
                 last_save: Instant::now(),
             }),
@@ -289,9 +396,13 @@ impl Queue {
         self.wake.notified().await;
     }
 
-    /// Acrescenta ao fim da fila (nunca limpa o que já está lá).
+    /// Põe um item na fila (nunca limpa o que já está lá).
+    ///
+    /// Entra junto dos itens do mesmo Title ID que ainda esperam, na ordem base → patch → DLC; sem
+    /// nenhum, vai para o fim. Update/DLC sem o jogo base (nem instalado nem na fila) entra com o
+    /// aviso `base_missing`.
     pub fn add(&self, new: NewJob) -> Result<Job, QueueError> {
-        let job = {
+        let (job, reordered, changed) = {
             let mut inner = self.inner.lock();
             if inner
                 .jobs
@@ -308,6 +419,8 @@ impl Queue {
                 title_id: new.title_id,
                 title: new.title,
                 kind: new.kind,
+                role: new.role,
+                base_missing: false,
                 version: new.version,
                 size: new.size,
                 state: JobState::Queued,
@@ -322,22 +435,52 @@ impl Queue {
                 updated_at: now,
                 finished_at: None,
             };
-            inner.jobs.push(job.clone());
+            let pos = inner.insert_pos(job.title_id.as_deref(), job.role);
+            let reordered = pos < inner.jobs.len();
+            inner.jobs.insert(pos, job);
             inner.dirty = true;
-            job
+            let mut changed = inner.refresh_base_missing();
+            let job = inner.jobs[pos].clone();
+            changed.retain(|j| j.id != job.id);
+            let order = reordered.then(|| inner.jobs.iter().map(|j| j.id.clone()).collect());
+            (job, order, changed)
         };
         self.emit(Event::Job {
             job: Box::new(job.clone()),
         });
+        if let Some(ids) = reordered {
+            self.emit(Event::Order { ids });
+        }
+        self.emit_jobs(changed);
         self.save();
         self.wake.notify_one();
         Ok(job)
     }
 
+    /// Informa quais Title IDs têm o jogo base instalado no console (varredura do instalado) e
+    /// recalcula os avisos "jogo base ausente".
+    pub fn set_installed_bases(&self, title_ids: impl IntoIterator<Item = String>) {
+        let changed = {
+            let mut inner = self.inner.lock();
+            inner.installed_bases = title_ids.into_iter().collect();
+            inner.refresh_base_missing()
+        };
+        if !changed.is_empty() {
+            self.emit_jobs(changed);
+            self.save();
+        }
+    }
+
+    fn emit_jobs(&self, jobs: Vec<Job>) {
+        for job in jobs {
+            self.emit(Event::Job { job: Box::new(job) });
+        }
+    }
+
     /// Registra um pedido do usuário. Cancelar um item que ainda não chegou ao console vale na hora;
     /// o resto o worker aplica no console.
     pub fn request(&self, id: &str, req: UserRequest) -> Result<Job, QueueError> {
-        let job = {
+        let (job, changed) = {
             let mut inner = self.inner.lock();
             let job = inner
                 .jobs
@@ -366,11 +509,12 @@ impl Queue {
             job.updated_at = now_secs();
             let job = job.clone();
             inner.dirty = true;
-            job
+            (job, inner.refresh_base_missing())
         };
         self.emit(Event::Job {
             job: Box::new(job.clone()),
         });
+        self.emit_jobs(changed);
         self.save();
         self.wake.notify_one();
         Ok(job)
@@ -378,7 +522,7 @@ impl Queue {
 
     /// Tira um item terminado (ou ainda na fila) da lista.
     pub fn remove(&self, id: &str) -> Result<(), QueueError> {
-        {
+        let changed = {
             let mut inner = self.inner.lock();
             let pos = inner
                 .jobs
@@ -393,15 +537,17 @@ impl Queue {
             }
             inner.jobs.remove(pos);
             inner.dirty = true;
-        }
+            inner.refresh_base_missing()
+        };
         self.emit(Event::Removed { id: id.to_owned() });
+        self.emit_jobs(changed);
         self.save();
         Ok(())
     }
 
     /// Tira da lista todos os itens terminados.
     pub fn clear_finished(&self) -> usize {
-        let removed: Vec<String> = {
+        let (removed, changed) = {
             let mut inner = self.inner.lock();
             let removed = inner
                 .jobs
@@ -413,11 +559,12 @@ impl Queue {
             if !removed.is_empty() {
                 inner.dirty = true;
             }
-            removed
+            (removed, inner.refresh_base_missing())
         };
         for id in &removed {
             self.emit(Event::Removed { id: id.clone() });
         }
+        self.emit_jobs(changed);
         if !removed.is_empty() {
             self.save();
         }
@@ -426,7 +573,7 @@ impl Queue {
 
     /// Altera um item (uso do worker) e avisa a interface.
     pub fn update(&self, id: &str, save: Save, f: impl FnOnce(&mut Job)) -> Option<Job> {
-        let job = {
+        let (job, changed) = {
             let mut inner = self.inner.lock();
             let job = inner.jobs.iter_mut().find(|j| j.id == id)?;
             f(job);
@@ -436,11 +583,18 @@ impl Queue {
             }
             let job = job.clone();
             inner.dirty = true;
-            job
+            // Um jogo base que falhou deixa seus updates/DLCs sem base.
+            let changed = if job.role == Role::Base && job.state.is_final() {
+                inner.refresh_base_missing()
+            } else {
+                Vec::new()
+            };
+            (job, changed)
         };
         self.emit(Event::Job {
             job: Box::new(job.clone()),
         });
+        self.emit_jobs(changed);
         match save {
             Save::Now => self.save(),
             Save::Later => self.flush_if_due(),
@@ -506,9 +660,122 @@ mod tests {
             title_id: Some("CUSA00001".into()),
             title: name.into(),
             kind: "jogo".into(),
+            role: Role::Other,
             version: Some("01.00".into()),
             size: 1000,
         }
+    }
+
+    /// Item de um jogo: `name` vira o título e o caminho.
+    fn pkg(name: &str, title_id: &str, role: Role) -> NewJob {
+        NewJob {
+            title_id: Some(title_id.into()),
+            role,
+            ..new_job(name)
+        }
+    }
+
+    fn titles(q: &Queue) -> Vec<String> {
+        q.list().into_iter().map(|j| j.title).collect()
+    }
+
+    fn missing(q: &Queue, title: &str) -> bool {
+        q.list()
+            .into_iter()
+            .find(|j| j.title == title)
+            .unwrap()
+            .base_missing
+    }
+
+    #[test]
+    fn add_groups_by_title_id_base_patch_dlc() {
+        let q = Queue::in_memory();
+        // Adicionados fora de ordem e misturados entre dois jogos.
+        q.add(pkg("a-dlc", "CUSA00001", Role::Dlc)).unwrap();
+        q.add(pkg("b-patch", "CUSA00002", Role::Patch)).unwrap();
+        q.add(pkg("a-patch", "CUSA00001", Role::Patch)).unwrap();
+        q.add(pkg("a-base", "CUSA00001", Role::Base)).unwrap();
+        q.add(pkg("b-base", "CUSA00002", Role::Base)).unwrap();
+        q.add(pkg("a-dlc2", "CUSA00001", Role::Dlc)).unwrap();
+        q.add(pkg("outro", "CUSA00003", Role::Other)).unwrap();
+        assert_eq!(
+            titles(&q),
+            [
+                "a-base", "a-patch", "a-dlc", "a-dlc2", "b-base", "b-patch", "outro"
+            ]
+        );
+    }
+
+    #[test]
+    fn add_never_jumps_ahead_of_started_items() {
+        let q = Queue::in_memory();
+        let base = q.add(pkg("a-base", "CUSA00001", Role::Base)).unwrap();
+        let patch = q.add(pkg("a-patch", "CUSA00001", Role::Patch)).unwrap();
+        q.update(&patch.id, Save::Now, |j| j.state = JobState::Transferring);
+        q.add(pkg("b", "CUSA00002", Role::Base)).unwrap();
+        // O patch já começou: o novo base do mesmo jogo não passa na frente dele (só dos que esperam).
+        q.update(&base.id, Save::Now, |j| j.state = JobState::Done);
+        q.add(pkg("a-dlc", "CUSA00001", Role::Dlc)).unwrap();
+        assert_eq!(titles(&q), ["a-base", "a-patch", "b", "a-dlc"]);
+    }
+
+    #[test]
+    fn insert_in_the_middle_announces_new_order() {
+        let q = Queue::in_memory();
+        q.add(pkg("a-patch", "CUSA00001", Role::Patch)).unwrap();
+        let mut rx = q.events.subscribe();
+        let base = q.add(pkg("a-base", "CUSA00001", Role::Base)).unwrap();
+        let mut got = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            got.push(e);
+        }
+        let ids: Vec<_> = q.list().into_iter().map(|j| j.id).collect();
+        assert_eq!(ids[0], base.id);
+        assert!(got.contains(&Event::Order { ids }), "{got:?}");
+        // O patch perdeu o aviso de base ausente.
+        assert!(got.iter().any(
+            |e| matches!(e, Event::Job { job } if job.title == "a-patch" && !job.base_missing)
+        ));
+    }
+
+    #[test]
+    fn base_missing_follows_queue_and_installed() {
+        let q = Queue::in_memory();
+        let patch = q.add(pkg("a-patch", "CUSA00001", Role::Patch)).unwrap();
+        assert!(patch.base_missing);
+        let dlc = q.add(pkg("a-dlc", "CUSA00001", Role::Dlc)).unwrap();
+        assert!(dlc.base_missing);
+        let base = q.add(pkg("a-base", "CUSA00001", Role::Base)).unwrap();
+        assert!(!base.base_missing);
+        assert!(!missing(&q, "a-patch") && !missing(&q, "a-dlc"));
+
+        // Cancelar o base volta o aviso.
+        q.request(&base.id, UserRequest::Cancel).unwrap();
+        assert!(missing(&q, "a-patch") && missing(&q, "a-dlc"));
+
+        // Instalado no console resolve.
+        q.set_installed_bases(["CUSA00001".to_owned()]);
+        assert!(!missing(&q, "a-patch"));
+        q.set_installed_bases([]);
+        assert!(missing(&q, "a-patch"));
+
+        // Base que falha no console também deixa sem base; concluído conta como presente.
+        let base2 = q.add(pkg("a-base2", "CUSA00001", Role::Base)).unwrap();
+        assert!(!missing(&q, "a-patch"));
+        q.update(&base2.id, Save::Now, |j| j.state = JobState::Done);
+        assert!(!missing(&q, "a-patch"));
+        q.clear_finished();
+        assert!(missing(&q, "a-patch"));
+        let base3 = q.add(pkg("a-base3", "CUSA00001", Role::Base)).unwrap();
+        q.update(&base3.id, Save::Now, |j| j.state = JobState::Failed);
+        assert!(missing(&q, "a-patch"));
+
+        // Item de outro tipo nunca recebe aviso.
+        assert!(
+            !q.add(pkg("x", "CUSA00009", Role::Other))
+                .unwrap()
+                .base_missing
+        );
     }
 
     #[test]

@@ -76,6 +76,9 @@ struct AddResponse {
 }
 
 /// Acrescenta PKGs à fila (o que já está lá continua).
+///
+/// Abre o lote todo antes e adiciona os jogos base primeiro, para que updates e DLCs do mesmo lote
+/// já entrem sem o aviso "jogo base ausente"; a fila põe cada um no grupo do seu Title ID.
 async fn add(
     State(q): State<Arc<Queue>>,
     Json(req): Json<AddRequest>,
@@ -86,7 +89,7 @@ async fn add(
             "nenhum arquivo informado".into(),
         ));
     }
-    let mut added = Vec::new();
+    let mut opened_ok = Vec::new();
     let mut errors = Vec::new();
     for path in req.paths {
         let p = path.clone();
@@ -101,9 +104,21 @@ async fn add(
         })
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
-        match opened.and_then(|f| q.add(NewJob::from_pkg(&f)).map_err(|e| e.to_string())) {
-            Ok(job) => added.push(job),
+        match opened {
+            Ok(f) => opened_ok.push((path, NewJob::from_pkg(&f))),
             Err(error) => errors.push(AddError { path, error }),
+        }
+    }
+    // Ordenação estável: base → patch → DLC, mantendo a ordem do usuário dentro de cada papel.
+    opened_ok.sort_by_key(|(_, new)| new.role);
+    let mut added = Vec::new();
+    for (path, new) in opened_ok {
+        match q.add(new) {
+            Ok(job) => added.push(job),
+            Err(e) => errors.push(AddError {
+                path,
+                error: e.to_string(),
+            }),
         }
     }
     Ok(Json(AddResponse { added, errors }))
@@ -180,11 +195,15 @@ mod tests {
     }
 
     fn write_pkg(dir: &std::path::Path, name: &str) -> PathBuf {
+        write_pkg_as(dir, name, "gd")
+    }
+
+    fn write_pkg_as(dir: &std::path::Path, name: &str, category: &str) -> PathBuf {
         let cid = format!("UP0001-CUSA00001_00-{:0>16}", name.to_uppercase());
         let sfo = SfoBuilder::new()
             .text("TITLE", name)
             .text("CONTENT_ID", &cid)
-            .text("CATEGORY", "gd")
+            .text("CATEGORY", category)
             .build();
         let path = dir.join(format!("{name}.pkg"));
         std::fs::write(&path, PkgBuilder::new(&cid).sfo(sfo).body(1024).build()).unwrap();
@@ -282,6 +301,53 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), 404);
+    }
+
+    #[tokio::test]
+    async fn batch_is_ordered_base_patch_dlc() {
+        let dir = tempfile::tempdir().unwrap();
+        let dlc = write_pkg_as(dir.path(), "dlc", "ac");
+        let patch = write_pkg_as(dir.path(), "patch", "gp");
+        let game = write_pkg_as(dir.path(), "game", "gd");
+        let base = serve(Arc::new(Queue::in_memory())).await;
+        let http = reqwest::Client::new();
+        let r: Value = http
+            .post(format!("{base}/api/jobs"))
+            .json(&serde_json::json!({ "paths": [dlc, patch, game] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let added = r["added"].as_array().unwrap();
+        let roles: Vec<_> = added.iter().map(|j| j["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["base", "patch", "dlc"]);
+        // O jogo base veio no mesmo lote: ninguém sai com o aviso.
+        assert!(
+            added.iter().all(|j| j["base_missing"] == false),
+            "{added:?}"
+        );
+
+        // Um update sozinho, de um jogo que não está na fila nem instalado, entra com aviso.
+        let lone = dir.path().join("lone.pkg");
+        let cid = "UP0002-CUSA00002_00-LONE000000000000";
+        let sfo = SfoBuilder::new()
+            .text("TITLE", "lone")
+            .text("CONTENT_ID", cid)
+            .text("CATEGORY", "gp")
+            .build();
+        std::fs::write(&lone, PkgBuilder::new(cid).sfo(sfo).body(1024).build()).unwrap();
+        let r: Value = http
+            .post(format!("{base}/api/jobs"))
+            .json(&serde_json::json!({ "paths": [lone] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(r["added"][0]["base_missing"], true);
     }
 
     #[tokio::test]

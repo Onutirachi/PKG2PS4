@@ -147,7 +147,10 @@ async fn probe_host_at(addr: SocketAddr) -> Host {
 /// Escolhe, entre os payloads que responderam, o da versão embutida ou, se não houver, o primeiro.
 fn pick(found: Vec<(PayloadClient, Health)>) -> Option<(PayloadClient, Health)> {
     let wanted = binloader::PAYLOAD_VERSION.trim();
-    let pos = found.iter().position(|(_, h)| h.version == wanted).unwrap_or(0);
+    let pos = found
+        .iter()
+        .position(|(_, h)| h.version == wanted)
+        .unwrap_or(0);
     found.into_iter().nth(pos)
 }
 
@@ -193,7 +196,9 @@ pub async fn ensure_payload(
     }
 
     binloader::verify_embedded()?;
-    report(format!("enviando o payload {wanted} ao BinLoader do GoldHEN"));
+    report(format!(
+        "enviando o payload {wanted} ao BinLoader do GoldHEN"
+    ));
     let sent = binloader::send(
         ip,
         &binloader::BINLOADER_PORTS,
@@ -259,7 +264,10 @@ mod tests {
         let t0 = Instant::now();
         let _ = p.may_send(t0, Host::Down);
         let t1 = t0 + secs(60);
-        assert!(matches!(p.may_send(t1, Host::Up), Err(Error::WaitingWake(20))));
+        assert!(matches!(
+            p.may_send(t1, Host::Up),
+            Err(Error::WaitingWake(20))
+        ));
         assert!(matches!(
             p.may_send(t1 + secs(12), Host::Up),
             Err(Error::WaitingWake(8))
@@ -286,7 +294,10 @@ mod tests {
         let t0 = Instant::now();
         p.may_send(t0, Host::Up).unwrap();
         p.sent();
-        assert!(matches!(p.may_send(t0 + secs(30), Host::Up), Err(Error::Spent)));
+        assert!(matches!(
+            p.may_send(t0 + secs(30), Host::Up),
+            Err(Error::Spent)
+        ));
         assert!(matches!(
             p.may_send(t0 + secs(3600), Host::Up),
             Err(Error::Spent)

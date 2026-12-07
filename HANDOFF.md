@@ -3,9 +3,7 @@
 Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
-- [Fila e interface agrupadas por Title ID](specs/20261207-0931-fila-por-title-id/spec.md) — em andamento
-
-Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
+[specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
 
 ## Estado
@@ -13,7 +11,7 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T041.
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T041, T044.
 - Payload 0.2.1 no console (12850): 4 threads, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
@@ -30,8 +28,11 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   "console na rede" pela 12850 (RST), nunca pela 9090 (research §13).
 
 ## Próximo passo
-- **T044** (fila ordena base → patch → DLC por Title ID ao adicionar; aviso "jogo base ausente").
-- Depois: T042 (ligar o instalado ao servidor), T040 (biblioteca), T050 (interface com um bloco por jogo e updates/DLCs aninhados; decisões de 2026-12-07 na spec).
+- **T042** (ligar o instalado ao servidor): após cada varredura, chamar `Queue::set_installed_bases` com os
+  Title IDs de jogos base instalados (o aviso "jogo base ausente" do T044 já usa isso).
+- T044 feito: a fila agrupa por Title ID e põe base → patch → DLC só entre os itens que esperam; evento SSE
+  `order` quando a inserção é no meio (a interface do T051 deve reordenar por ele).
+- Depois: T040 (biblioteca), T050 (interface com um bloco por jogo e updates/DLCs aninhados; decisões de 2026-12-07 na spec).
 - Em aberto: o caminho "console acordou e o payload não voltou" (espera de 20 s e envio único) só tem teste
   de unidade; observar quando acontecer de verdade. Instalar com o console em repouso (precisa "Permanecer
   conectado à Internet" e "Rest Mode Support" do GoldHEN; não testado). Hipótese "polling de >23 min derruba o payload" (§10) não foi
