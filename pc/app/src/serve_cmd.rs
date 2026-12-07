@@ -9,6 +9,7 @@ use pkg2ps4_ps4::ftp::FTP_PORT;
 use pkg2ps4_server::files::FileRegistry;
 use pkg2ps4_server::installed::{FtpSource, Installed, ScanConfig, run_scanner};
 use pkg2ps4_server::jobs::Queue;
+use pkg2ps4_server::library::{Library, run_library};
 use pkg2ps4_server::worker::{Ps4Console, Worker, WorkerConfig};
 
 /// Pasta padrão dos dados (fila, cache): `%APPDATA%\pkg2ps4` no Windows, `~/.local/share/pkg2ps4` no Linux.
@@ -35,6 +36,10 @@ pub async fn run(
         Queue::open(&data_dir.join("queue.json")).context("não foi possível abrir a fila")?,
     );
     let installed = Arc::new(Installed::open(&data_dir.join("installed.json")));
+    let library = Arc::new(Library::open(
+        &data_dir.join("library.json"),
+        &data_dir.join("library-icons"),
+    ));
     let files = FileRegistry::new();
 
     // Arquivos para o console: precisa escutar na rede local.
@@ -66,6 +71,7 @@ pub async fn run(
         },
         ScanConfig::default(),
     ));
+    tokio::spawn(run_library(library.clone()));
     let file_app = pkg2ps4_server::files::router(files);
     tokio::spawn(async move { axum::serve(file_listener, file_app).await });
 
@@ -73,7 +79,7 @@ pub async fn run(
         "PKG2PS4: API em http://127.0.0.1:{ui_port} · arquivos na porta {file_port} · console {ip} · dados em {}",
         data_dir.display()
     );
-    let app = pkg2ps4_server::api::router(queue.clone(), installed);
+    let app = pkg2ps4_server::api::router(queue.clone(), installed, library);
     // Sem desligamento "gracioso": páginas abertas mantêm o SSE para sempre. O estado já está no disco;
     // só grava o progresso pendente.
     tokio::select! {

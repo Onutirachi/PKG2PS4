@@ -154,6 +154,23 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   disputa a rede com a transferência e o efeito do FTP sobre o payload durante instalação não foi
   descartado (research §10). O último resultado fica em `installed.json` na pasta de dados e já alimenta o
   aviso "jogo base ausente" ao abrir com o console desligado; um erro mantém os itens da última varredura.
+- 2026-12-07 (T040): biblioteca em `server::library`. Pastas (recursivo, sem seguir link de pasta) e
+  arquivos avulsos; avulso dentro de pasta cadastrada aparece uma vez só. Cache por caminho com tamanho +
+  data de modificação de **cada parte**; PKG inválido fica em cache até o arquivo mudar; erro de leitura,
+  download incompleto e PKG dividido incompleto são relidos toda vez. Ícones em `library-icons/` na pasta
+  de dados, nomeados pelo hash do conteúdo (servidos em `/api/library/icons/<hash>.png` com cache
+  imutável); ícone sem uso é apagado depois da varredura. Estado em `library.json` (pastas, avulsos,
+  cache), ilegível vira `library.bad-<ts>`. Varre ao abrir o servidor, quando pastas/avulsos mudam, a
+  pedido e quando uma página conecta no SSE se a última varredura tem mais de 30 s; **sem varredura
+  periódica** (acordaria HD externo parado). Pasta que sumiu (HD desconectado) continua cadastrada, com
+  erro, e seus itens saem da lista; avulso apagado aparece com erro até o usuário tirar. Varre mesmo com a
+  fila ocupada (só lê cabeçalhos do disco local). API: `GET /api/library`, `POST /api/library/scan`
+  (202), `POST /api/library/folders` e `/folders/remove` (`{path}`), `POST /api/library/files` e
+  `/files/remove` (`{paths}`). SSE: `snapshot` traz `library`; evento `library` só inclui `items` quando a
+  lista mudou desde o último evento daquela conexão (sem `items`, a página mantém a lista).
+- 2026-12-07: arquivo de download em andamento tem mensagem própria: início zerado (pré-alocado) →
+  "arquivo ainda vazio no início"; menor que o tamanho do cabeçalho e sem nome `_0` → "arquivo
+  incompleto". "PKG dividido incompleto" só para `_0` com partes faltando.
 - 2026-12-07: ligação recomendada para o console de teste: Wi-Fi 5 GHz (24–30 MB/s); o cabo dele fica em
   100 Mbit/s por limitação física (research §11).
 

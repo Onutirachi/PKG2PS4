@@ -188,8 +188,7 @@ impl NewJob {
         let info = &file.info;
         let title = info
             .title(None)
-            .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
-            .filter(|t| !t.is_empty())
+            .and_then(clean_title)
             .unwrap_or_else(|| info.content_id().to_owned());
         Self {
             path: file.parts[0].path.clone(),
@@ -314,6 +313,12 @@ pub struct Queue {
     path: Option<PathBuf>,
     events: broadcast::Sender<Event>,
     wake: Notify,
+}
+
+/// Título em uma linha, sem espaços repetidos (o PARAM.SFO às vezes traz quebras de linha).
+pub fn clean_title(title: &str) -> Option<String> {
+    let t = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!t.is_empty()).then_some(t)
 }
 
 pub fn now_secs() -> u64 {

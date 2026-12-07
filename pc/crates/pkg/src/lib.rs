@@ -31,6 +31,10 @@ pub enum Error {
     InvalidSfo(&'static str),
     #[error("entrada 0x{0:04X} criptografada")]
     Encrypted(u32),
+    #[error("arquivo ainda vazio no início; download em andamento?")]
+    NotDownloaded,
+    #[error("arquivo incompleto ({found} de {expected} bytes); download em andamento?")]
+    Incomplete { found: u64, expected: u64 },
     #[error("PKG dividido incompleto: partes somam {found} bytes, esperado {expected}")]
     IncompleteSplit { found: u64, expected: u64 },
     #[error(transparent)]
@@ -249,7 +253,11 @@ pub fn is_secondary_part(path: &Path) -> bool {
 fn collect_split_parts(first: PkgPart, expected: u64) -> Result<Vec<PkgPart>, Error> {
     let incomplete = |found| Error::IncompleteSplit { found, expected };
     let Some((prefix, 0)) = split_part_index(&first.path) else {
-        return Err(incomplete(first.size));
+        // Não é a parte 0 de um PKG dividido: é um arquivo que ainda não terminou de baixar.
+        return Err(Error::Incomplete {
+            found: first.size,
+            expected,
+        });
     };
     let ext = first
         .path
@@ -360,8 +368,12 @@ mod tests {
     #[test]
     fn rejects_non_pkg_and_truncated() {
         assert!(matches!(
-            read_info(&mut Cursor::new(vec![0u8; 0x1000])),
+            read_info(&mut Cursor::new(vec![1u8; 0x1000])),
             Err(Error::NotPkg)
+        ));
+        assert!(matches!(
+            read_info(&mut Cursor::new(vec![0u8; 0x1000])),
+            Err(Error::NotDownloaded)
         ));
         let pkg = PkgBuilder::new("EP0001-CUSA00001_00-X000000000000000")
             .sfo(game_sfo())
@@ -407,6 +419,13 @@ mod tests {
         assert_eq!(file.total_size(), total);
         assert!(is_secondary_part(&dir.path().join("JOGO_2.pkg")));
         assert!(!is_secondary_part(&dir.path().join("JOGO_0.pkg")));
+
+        // Arquivo único menor que o declarado: download incompleto, não PKG dividido.
+        std::fs::copy(dir.path().join("JOGO_0.pkg"), dir.path().join("jogo.pkg")).unwrap();
+        assert!(matches!(
+            PkgFile::open(&dir.path().join("jogo.pkg")),
+            Err(Error::Incomplete { .. })
+        ));
 
         std::fs::remove_file(dir.path().join("JOGO_2.pkg")).unwrap();
         assert!(matches!(

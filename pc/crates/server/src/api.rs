@@ -3,13 +3,17 @@
 //! A página sempre recebe primeiro a lista completa (`snapshot`) e depois só as mudanças; se perder
 //! eventos (conexão lenta), recebe outro `snapshot`. Assim, atualizar, fechar ou reabrir a página nunca
 //! perde o progresso.
+//!
+//! Eventos: `snapshot` (fila, instalado e biblioteca), `job`, `removed`, `order`, `installed` e `library`.
+//! No evento `library` o campo `items` só vem quando a lista mudou desde o último evento daquela
+//! conexão; sem ele, a página mantém a lista que já tem (o progresso da varredura não reenvia tudo).
 
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{FromRef, Path, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
@@ -21,11 +25,15 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::installed::{Installed, InstalledState};
 use crate::jobs::{Job, NewJob, Queue, QueueError, UserRequest};
+use crate::library::{
+    AddFiles, Library, LibraryError, LibraryItem, LibraryState, PAGE_STALE_AFTER,
+};
 
 #[derive(Clone)]
 struct AppState {
     queue: Arc<Queue>,
     installed: Arc<Installed>,
+    library: Arc<Library>,
 }
 
 impl FromRef<AppState> for Arc<Queue> {
@@ -40,7 +48,13 @@ impl FromRef<AppState> for Arc<Installed> {
     }
 }
 
-pub fn router(queue: Arc<Queue>, installed: Arc<Installed>) -> Router {
+impl FromRef<AppState> for Arc<Library> {
+    fn from_ref(s: &AppState) -> Self {
+        s.library.clone()
+    }
+}
+
+pub fn router(queue: Arc<Queue>, installed: Arc<Installed>, library: Arc<Library>) -> Router {
     Router::new()
         .route("/api/jobs", get(list).post(add))
         .route("/api/jobs/clear", post(clear))
@@ -48,8 +62,19 @@ pub fn router(queue: Arc<Queue>, installed: Arc<Installed>) -> Router {
         .route("/api/jobs/{id}/{action}", post(action))
         .route("/api/installed", get(installed_state))
         .route("/api/installed/scan", post(installed_scan))
+        .route("/api/library", get(library_state))
+        .route("/api/library/scan", post(library_scan))
+        .route("/api/library/folders", post(library_add_folder))
+        .route("/api/library/folders/remove", post(library_remove_folder))
+        .route("/api/library/files", post(library_add_files))
+        .route("/api/library/files/remove", post(library_remove_files))
+        .route("/api/library/icons/{name}", get(library_icon))
         .route("/api/events", get(events))
-        .with_state(AppState { queue, installed })
+        .with_state(AppState {
+            queue,
+            installed,
+            library,
+        })
 }
 
 struct ApiError(StatusCode, String);
@@ -65,6 +90,17 @@ impl From<QueueError> for ApiError {
         let status = match e {
             QueueError::NotFound => StatusCode::NOT_FOUND,
             QueueError::AlreadyQueued | QueueError::Invalid(_) => StatusCode::CONFLICT,
+        };
+        Self(status, e.to_string())
+    }
+}
+
+impl From<LibraryError> for ApiError {
+    fn from(e: LibraryError) -> Self {
+        let status = match e {
+            LibraryError::FolderNotFound | LibraryError::InvalidPath(_) => StatusCode::BAD_REQUEST,
+            LibraryError::AlreadyAdded => StatusCode::CONFLICT,
+            LibraryError::NotInLibrary => StatusCode::NOT_FOUND,
         };
         Self(status, e.to_string())
     }
@@ -182,53 +218,169 @@ async fn installed_scan(State(i): State<Arc<Installed>>) -> (StatusCode, Json<In
     (StatusCode::ACCEPTED, Json(i.state()))
 }
 
+/// Biblioteca: pastas, arquivos avulsos, itens e varredura em andamento.
+async fn library_state(State(l): State<Arc<Library>>) -> Json<LibraryState> {
+    Json(l.state())
+}
+
+/// Pede uma nova varredura; o resultado chega pelo evento `library`.
+async fn library_scan(State(l): State<Arc<Library>>) -> (StatusCode, Json<LibraryState>) {
+    l.request_scan();
+    (StatusCode::ACCEPTED, Json(l.state()))
+}
+
+#[derive(Deserialize)]
+struct FolderRequest {
+    path: PathBuf,
+}
+
+async fn library_add_folder(
+    State(l): State<Arc<Library>>,
+    Json(req): Json<FolderRequest>,
+) -> Result<Json<LibraryState>, ApiError> {
+    Ok(Json(l.add_folder(&req.path)?))
+}
+
+async fn library_remove_folder(
+    State(l): State<Arc<Library>>,
+    Json(req): Json<FolderRequest>,
+) -> Result<Json<LibraryState>, ApiError> {
+    Ok(Json(l.remove_folder(&req.path)?))
+}
+
+/// Acrescenta arquivos avulsos (nunca limpa; repetidos são ignorados).
+async fn library_add_files(
+    State(l): State<Arc<Library>>,
+    Json(req): Json<AddRequest>,
+) -> Json<AddFiles> {
+    Json(l.add_files(&req.paths))
+}
+
+async fn library_remove_files(
+    State(l): State<Arc<Library>>,
+    Json(req): Json<AddRequest>,
+) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "removed": l.remove_files(&req.paths) }))
+}
+
+/// Ícone de um PKG da biblioteca. O nome é o hash do conteúdo: pode ficar em cache para sempre.
+async fn library_icon(State(l): State<Arc<Library>>, Path(name): Path<String>) -> Response {
+    let Some(path) = l.icon_path(&name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::fs::read(&path).await {
+        Ok(data) => (
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            data,
+        )
+            .into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 fn json_event<T: Serialize>(value: &T) -> SseEvent {
     SseEvent::default().data(serde_json::to_string(value).unwrap_or_default())
 }
 
-fn snapshot_event(jobs: &[Job], installed: &InstalledState) -> SseEvent {
-    json_event(&serde_json::json!({ "type": "snapshot", "jobs": jobs, "installed": installed }))
+fn snapshot_event(jobs: &[Job], installed: &InstalledState, library: &LibraryState) -> SseEvent {
+    json_event(&serde_json::json!({
+        "type": "snapshot",
+        "jobs": jobs,
+        "installed": installed,
+        "library": library,
+    }))
+}
+
+/// Evento `library`; `items` só vai se mudou desde `sent` (o que esta conexão já mandou).
+fn library_event(library: &LibraryState, sent: &mut Vec<LibraryItem>) -> SseEvent {
+    let mut value = serde_json::to_value(library).unwrap_or_default();
+    if library.items == *sent {
+        if let Some(obj) = value.as_object_mut() {
+            obj.remove("items");
+        }
+    } else {
+        sent.clone_from(&library.items);
+    }
+    json_event(&serde_json::json!({ "type": "library", "library": value }))
 }
 
 fn installed_event(installed: &InstalledState) -> SseEvent {
     json_event(&serde_json::json!({ "type": "installed", "installed": installed }))
 }
 
-/// Lista completa (fila e instalado) e depois as mudanças, para sempre.
+/// O que cada conexão SSE acompanha.
+struct EventStream {
+    first: Option<SseEvent>,
+    queue: Arc<Queue>,
+    jobs: tokio::sync::broadcast::Receiver<crate::jobs::Event>,
+    installed: tokio::sync::watch::Receiver<InstalledState>,
+    library: tokio::sync::watch::Receiver<LibraryState>,
+    /// Itens da biblioteca já enviados a esta página.
+    library_sent: Vec<LibraryItem>,
+}
+
+impl EventStream {
+    fn snapshot(&mut self, jobs: &[Job]) -> SseEvent {
+        let library = self.library.borrow_and_update().clone();
+        self.library_sent.clone_from(&library.items);
+        snapshot_event(jobs, &self.installed.borrow_and_update(), &library)
+    }
+
+    async fn next(&mut self) -> Option<SseEvent> {
+        if let Some(ev) = self.first.take() {
+            return Some(ev);
+        }
+        tokio::select! {
+            r = self.jobs.recv() => match r {
+                Ok(e) => Some(json_event(&e)),
+                Err(RecvError::Lagged(_)) => {
+                    // Ficou para trás: manda tudo de novo.
+                    let (jobs, rx) = self.queue.snapshot_and_subscribe();
+                    self.jobs = rx;
+                    Some(self.snapshot(&jobs))
+                }
+                Err(RecvError::Closed) => None,
+            },
+            r = self.installed.changed() => match r {
+                Ok(()) => Some(installed_event(&self.installed.borrow_and_update())),
+                Err(_) => None,
+            },
+            r = self.library.changed() => match r {
+                Ok(()) => {
+                    let library = self.library.borrow_and_update().clone();
+                    Some(library_event(&library, &mut self.library_sent))
+                }
+                Err(_) => None,
+            },
+        }
+    }
+}
+
+/// Lista completa (fila, instalado e biblioteca) e depois as mudanças, para sempre. Abrir a página
+/// também atualiza a biblioteca, se a última varredura não for recente.
 async fn events(
     State(q): State<Arc<Queue>>,
     State(i): State<Arc<Installed>>,
+    State(l): State<Arc<Library>>,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
-    let mut irx = i.subscribe();
+    l.request_if_stale(PAGE_STALE_AFTER);
     let (jobs, rx) = q.snapshot_and_subscribe();
-    let first = Some(snapshot_event(&jobs, &irx.borrow_and_update()));
-    let stream = futures_util::stream::unfold(
-        (first, rx, irx, q),
-        |(first, mut rx, mut irx, q)| async move {
-            if let Some(ev) = first {
-                return Some((Ok(ev), (None, rx, irx, q)));
-            }
-            tokio::select! {
-                r = rx.recv() => match r {
-                    Ok(e) => Some((Ok(json_event(&e)), (None, rx, irx, q))),
-                    Err(RecvError::Lagged(_)) => {
-                        // Ficou para trás: manda tudo de novo.
-                        let (jobs, rx) = q.snapshot_and_subscribe();
-                        let ev = snapshot_event(&jobs, &irx.borrow_and_update());
-                        Some((Ok(ev), (None, rx, irx, q)))
-                    }
-                    Err(RecvError::Closed) => None,
-                },
-                r = irx.changed() => match r {
-                    Ok(()) => {
-                        let ev = installed_event(&irx.borrow_and_update());
-                        Some((Ok(ev), (None, rx, irx, q)))
-                    }
-                    Err(_) => None,
-                },
-            }
-        },
-    );
+    let mut st = EventStream {
+        first: None,
+        queue: q,
+        jobs: rx,
+        installed: i.subscribe(),
+        library: l.subscribe(),
+        library_sent: Vec::new(),
+    };
+    st.first = Some(st.snapshot(&jobs));
+    let stream = futures_util::stream::unfold(st, |mut st| async move {
+        let ev = st.next().await?;
+        Some((Ok(ev), st))
+    });
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
@@ -244,9 +396,14 @@ mod tests {
     }
 
     async fn serve_with(q: Arc<Queue>, installed: Arc<Installed>) -> String {
+        let icons = std::env::temp_dir().join("pkg2ps4-test-sem-icones");
+        serve_all(q, installed, Arc::new(Library::in_memory(&icons))).await
+    }
+
+    async fn serve_all(q: Arc<Queue>, installed: Arc<Installed>, library: Arc<Library>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router(q, installed)).await });
+        tokio::spawn(async move { axum::serve(listener, router(q, installed, library)).await });
         format!("http://{addr}")
     }
 
@@ -478,5 +635,145 @@ mod tests {
         let ev = read_events(&mut resp, 1).await;
         assert_eq!(ev[0]["type"], "installed");
         assert_eq!(ev[0]["installed"]["scanning"], true);
+    }
+
+    const PNG_ICON: &[u8] = b"\x89PNG\r\n\x1a\nicone";
+
+    #[tokio::test]
+    async fn library_folders_files_icons_and_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let pkgs = dir.path().join("pkgs");
+        std::fs::create_dir_all(&pkgs).unwrap();
+        let cid = "UP0001-CUSA00001_00-GAME000000000001";
+        let sfo = SfoBuilder::new()
+            .text("TITLE", "Jogo")
+            .text("CONTENT_ID", cid)
+            .text("CATEGORY", "gd")
+            .build();
+        let icon = PNG_ICON.to_vec();
+        std::fs::write(
+            pkgs.join("jogo.pkg"),
+            PkgBuilder::new(cid).sfo(sfo).icon(icon.clone()).build(),
+        )
+        .unwrap();
+        let library = Arc::new(Library::in_memory(&dir.path().join("icons")));
+        tokio::spawn(crate::library::run_library(library.clone()));
+        let base = serve_all(
+            Arc::new(Queue::in_memory()),
+            Arc::new(Installed::in_memory()),
+            library.clone(),
+        )
+        .await;
+        let http = reqwest::Client::new();
+
+        let mut resp = reqwest::get(format!("{base}/api/events")).await.unwrap();
+        let ev = read_events(&mut resp, 1).await;
+        assert_eq!(ev[0]["type"], "snapshot");
+        assert!(ev[0]["library"]["folders"].as_array().unwrap().is_empty());
+
+        let r = http
+            .post(format!("{base}/api/library/folders"))
+            .json(&serde_json::json!({ "path": pkgs }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        let r = http
+            .post(format!("{base}/api/library/folders"))
+            .json(&serde_json::json!({ "path": pkgs }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 409);
+        let r = http
+            .post(format!("{base}/api/library/folders"))
+            .json(&serde_json::json!({ "path": dir.path().join("nada") }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 400);
+
+        // Eventos até a varredura terminar com o item; `items` só vem quando muda.
+        let mut item = Value::Null;
+        for _ in 0..20 {
+            let ev = read_events(&mut resp, 1).await.remove(0);
+            assert_eq!(ev["type"], "library");
+            if let Some(items) = ev["library"]["items"].as_array()
+                && !items.is_empty()
+            {
+                item = items[0].clone();
+            }
+            if !item.is_null() && ev["library"]["scanning"] == false {
+                break;
+            }
+        }
+        assert_eq!(item["title"], "Jogo");
+        assert_eq!(item["role"], "base");
+
+        let s: Value = http
+            .get(format!("{base}/api/library"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(s["folders"][0]["count"], 1);
+        let name = s["items"][0]["icon"].as_str().unwrap();
+        let r = http
+            .get(format!("{base}/api/library/icons/{name}.png"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["content-type"], "image/png");
+        assert_eq!(r.bytes().await.unwrap().as_ref(), icon.as_slice());
+        let r = http
+            .get(format!("{base}/api/library/icons/nao-existe.png"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 404);
+
+        // Pedido de varredura sem mudança: eventos sem `items`.
+        let r = http
+            .post(format!("{base}/api/library/scan"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 202);
+        let ev = read_events(&mut resp, 1).await.remove(0);
+        assert_eq!(ev["type"], "library");
+        assert!(ev["library"].get("items").is_none(), "{ev}");
+
+        // Arquivos avulsos e remoção da pasta.
+        let r: Value = http
+            .post(format!("{base}/api/library/files"))
+            .json(&serde_json::json!({ "paths": [pkgs.join("jogo.pkg"), pkgs.join("x.pkg")] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(r["added"].as_array().unwrap().len(), 1);
+        assert_eq!(r["errors"].as_array().unwrap().len(), 1);
+        let r = http
+            .post(format!("{base}/api/library/folders/remove"))
+            .json(&serde_json::json!({ "path": pkgs }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        let r: Value = http
+            .post(format!("{base}/api/library/files/remove"))
+            .json(&serde_json::json!({ "paths": [pkgs.join("jogo.pkg")] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(r["removed"], 1);
     }
 }

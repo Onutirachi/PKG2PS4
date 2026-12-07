@@ -5,5 +5,6 @@ pub mod coverage;
 pub mod files;
 pub mod installed;
 pub mod jobs;
+pub mod library;
 pub mod range;
 pub mod worker;

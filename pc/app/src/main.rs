@@ -66,6 +66,18 @@ enum Command {
         #[arg(long, default_value_t = 12860)]
         file_port: u16,
     },
+    /// Varre pastas de PKGs como a biblioteca do servidor e lista o que achou.
+    Library {
+        /// Pastas a varrer (recursivo).
+        #[arg(required = true)]
+        folders: Vec<PathBuf>,
+        /// Usa (e grava) a biblioteca desta pasta de dados, com o cache; sem isto, nada fica salvo.
+        #[arg(long, value_name = "PASTA")]
+        data: Option<PathBuf>,
+        /// Saída em JSON (estado completo).
+        #[arg(long)]
+        json: bool,
+    },
     /// Lista o que está instalado no console (pelo FTP do GoldHEN).
     Installed {
         /// IP do PS4.
@@ -178,6 +190,11 @@ fn main() -> anyhow::Result<()> {
             let data = data.unwrap_or_else(serve_cmd::default_data_dir);
             tokio::runtime::Runtime::new()?.block_on(serve_cmd::run(ip, data, ui_port, file_port))
         }
+        Command::Library {
+            folders,
+            data,
+            json,
+        } => library(&folders, data.as_deref(), json),
         Command::Inspect {
             files,
             sfo,
@@ -409,5 +426,63 @@ fn inspect(
             }
         }
     }
+    Ok(())
+}
+
+fn library(folders: &[PathBuf], data: Option<&std::path::Path>, json: bool) -> anyhow::Result<()> {
+    use pkg2ps4_server::library::{Library, LibraryError};
+    let lib = match data {
+        Some(d) => Library::open(&d.join("library.json"), &d.join("library-icons")),
+        None => Library::in_memory(&std::env::temp_dir().join("pkg2ps4-library-icons")),
+    };
+    for f in folders {
+        match lib.add_folder(f) {
+            Ok(_) | Err(LibraryError::AlreadyAdded) => {}
+            Err(e) => anyhow::bail!("{}: {e}", f.display()),
+        }
+    }
+    let stats = lib.scan_blocking();
+    let state = lib.state();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&state)?);
+        return Ok(());
+    }
+    for item in &state.items {
+        let gb = item.size as f64 / 1e9;
+        match &item.error {
+            Some(e) => println!("ERRO {:>8.2} GB  {}  ({e})", gb, item.path.display()),
+            None => println!(
+                "{:<12} {:<9} {:<6} {:>8.2} GB  {}{}  {}",
+                item.kind.as_deref().unwrap_or("?"),
+                item.title_id.as_deref().unwrap_or("?"),
+                item.version.as_deref().unwrap_or("-"),
+                gb,
+                item.title.as_deref().unwrap_or("(sem título)"),
+                if item.parts > 1 {
+                    format!(" [{} partes]", item.parts)
+                } else {
+                    String::new()
+                },
+                if item.icon.is_some() {
+                    ""
+                } else {
+                    "(sem ícone)"
+                },
+            ),
+        }
+    }
+    for f in &state.folders {
+        if let Some(e) = &f.error {
+            println!("pasta {}: {e}", f.path.display());
+        }
+    }
+    println!(
+        "{} PKGs ({} lidos, {} do cache, {} com erro) em {:.2} s",
+        stats.total,
+        stats.read,
+        stats.cached,
+        stats.errors,
+        stats.elapsed.as_secs_f64()
+    );
     Ok(())
 }

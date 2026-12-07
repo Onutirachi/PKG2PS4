@@ -40,7 +40,10 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [ ] T034 Manifesto JSON para PKG dividido. `[PS4]` para validar.
 
 ## Fase 4 — Biblioteca e instalado
-- [ ] T040 Pastas da biblioteca: varredura, cache de metadados e ícones, atualização incremental.
+- [x] T040 Pastas da biblioteca: varredura, cache de metadados e ícones, atualização incremental.
+      (`server::library` + rotas `/api/library/*` + evento SSE `library` + `pkg2ps4 library <pastas>`;
+      pasta real com 42 PKGs: 0,05 s lendo tudo, 0,00 s do cache; downloads em andamento aparecem com
+      erro próprio, research §15.)
 - [x] T041 Cliente FTP mínimo (PASV, LIST, SIZE, RETR parcial, ABOR) tolerante às manias do FTPS4.
       Testes com servidor FTP simulado. (`ps4::ftp` + `pkg2ps4 ftp ls|size|get`; validado no console, research §9.)
 - [x] T042 Varredura do instalado (interno + externo): app/patch/addcont, param.sfo dos .pkg instalados,

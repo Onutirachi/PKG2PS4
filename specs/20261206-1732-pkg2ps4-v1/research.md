@@ -308,3 +308,17 @@ Obs.: curl no FTP do GoldHEN precisa de `--disable-epsv` e de offset abaixo do S
   /api/installed/scan` devolveu 202 e o SSE mandou o evento `installed` com o resultado novo.
 - Payload 0.2.1 respondeu `/health` logo depois das duas varreduras (mais um caso de FTP com o payload
   ocioso sem derrubá-lo, como no T024).
+
+## 15. T040 — biblioteca na pasta real (2026-12-07)
+
+`pkg2ps4 library "E:\Games\Games\#Downloads\PS4" --data <tmp>`: 42 PKGs (o usuário está baixando mais
+jogos durante o teste). Primeira varredura 0,05 s (arquivos já no cache do sistema), segunda 0,00 s com
+31 do cache e 11 relidos (os incompletos, que por regra não ficam em cache). 7,0 MB de ícones e estado.
+- 14 com erro, todos downloads em andamento: cabeçalho todo zerado (arquivo pré-alocado do tamanho
+  final, ex.: God of War Ragnarok 95,8 GB) ou arquivo menor que o `package_size` do cabeçalho (Bloodborne
+  29,4 de 31,4 GB). Antes viravam "não é um PKG" e "PKG dividido incompleto"; agora têm mensagem própria.
+- Nomes como `1_EP9000-…-A0100-V0100.pkg` (prefixo numérico) não são confundidos com PKG dividido.
+- Updates sem icon0 (Crash 1.07, Shadow of the Colossus 1.01) e uma DLC de licença sem ícone: a interface
+  usa o ícone do jogo base do mesmo Title ID (§6).
+- Dois updates do RDR2 1.32 em arquivos diferentes aparecem como dois itens (mesmo CONTENT_ID e versão):
+  esperado, o caminho é a chave.

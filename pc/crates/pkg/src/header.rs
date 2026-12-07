@@ -45,6 +45,10 @@ impl PkgHeader {
             return Err(Error::Truncated);
         }
         if buf[..4] != MAGIC {
+            // Arquivo pré-alocado por um download que ainda não chegou ao começo.
+            if buf.iter().all(|&b| b == 0) {
+                return Err(Error::NotDownloaded);
+            }
             return Err(Error::NotPkg);
         }
         let content_id_raw = &buf[0x40..0x40 + 0x24];
