@@ -16,7 +16,7 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050–T053, T055, T058.
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050–T053, T055, T058, T059.
 - Payload 0.2.1 no console (12850): 4 threads, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
@@ -39,6 +39,11 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   situações (Instalado, Não instalado, Base ausente). Estrutura do T055 (menu lateral, sem aba Fila,
   filtro Instalando, bloqueios) igual. Conferido só por Edge headless com cópia dos dados e IP falso:
   **falta você olhar na tela real** (`cargo build` e `serve`; a página aberta se recarrega sozinha).
+- **T059 feito** (spec, Decisões 2026-12-07 T059): ajustes depois de ver na tela: sem contorno nem
+  marcador lateral, faixa de envio no pé da página (saiu o cartão do menu), `/?demo` simula envios sem
+  o console, endereços em inglês (`#library`, `#settings`, `#installing`), selo BASE, nome do jogo
+  nunca de DLC, sem a palavra "fila" na tela, "Outros arquivos" (sem jogo base + ilegíveis) no fim
+  da Biblioteca. Usuário ainda vai olhar e pode pedir mais ajustes.
 - **Próximo: T056** (pt-BR + inglês: idioma do navegador, troca nas Configurações guardada no navegador).
   Os textos estão espalhados em `app.js`/`index.html`; o servidor também manda textos em português
   (erros, `kind` como "DLC (licença)", que a página usa para reconhecer DLC só licença: trocar por um

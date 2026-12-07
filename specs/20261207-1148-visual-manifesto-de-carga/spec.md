@@ -45,3 +45,38 @@ outra edição ligada ao jogo pelo PARAM.SFO.
     (inclusive "Atualizações") não mudaram;
   - marcador de situação é um quadrado (cheio = Instalado/Base ausente/Falhou, vazado = Não instalado),
     como os blocos do logo; Atualizar gira enquanto lê.
+- 2026-12-07 (T059): ajustes do usuário depois de ver o T058 na tela:
+  - **sem contorno de 1 px nos blocos e sem marcador na lateral esquerda** (menu, jogo em envio, avisos,
+    toasts): blocos se separam por tom de superfície; avisos levam um quadradinho de cor antes do texto.
+    Botões e campos continuam com contorno (mostram o limite do clique);
+  - **o cartão "agora" saiu do menu lateral**: virou uma **faixa fixa no pé da página** (capa, jogo, o que
+    vai, estado, quantos esperam/falharam, % grande), com a barra de progresso na borda de cima; clicar
+    abre o filtro Instalando. Só aparece enquanto há envio ou falha;
+  - **modo demonstração**: `/?demo` simula os envios só na página (preparando → enviando → transferindo
+    → instalando → instalado, um por vez; o 2º, 5º… falham a 35%), com Pausar, Retomar, Cancelar,
+    Tentar de novo e Limpar falhas funcionando. Nada vai ao servidor nem ao console (as chamadas
+    `/api/jobs*` são atendidas pela própria página) e uma faixa avisa o modo;
+  - **endereços em inglês**: `#library`, `#ps4`, `#settings`, `#installing` (abre o filtro Instalando).
+    Os antigos `#biblioteca`, `#config`, `#fila`, `#instalando` são trocados pelos novos ao abrir;
+  - lista mais calma: uma divisória só entre jogos (nenhuma entre arquivos), capas de 96 px (56 no
+    celular) sem contorno, selos de tipo com fundo apagado da própria cor, e o Instalar **some** quando o
+    arquivo já está no PS4 (continua acinzentado com motivo quando falta o jogo base ou é DLC só licença);
+  - selo **BASE** no lugar de JOGO (o PKG base pode não ser um jogo);
+  - nome do jogo **nunca vem de uma DLC**: grupo só com DLCs (jogo base fora da biblioteca e do PS4,
+    como God of War Ragnarök CUSA34386, ou DLCs de outra região, como Spider-Man CUSA11993 × CUSA11995)
+    leva o Title ID como nome e a etiqueta "jogo base fora da biblioteca e do PS4";
+  - **a palavra "fila" saiu da tela**: o usuário manda tudo de uma vez (Instalar tudo) e o PC entrega um
+    por vez. Estados: "Esperando a vez" no lugar de "Na fila"; o que espera a vez tem Cancelar (sai da
+    lista); falhou/cancelado só tem **Tentar de novo** (sem o X de tirar da fila); "Limpar terminados"
+    virou "Limpar falhas" (filtro Instalando). Avisos: "Mandado para o PS4", "N itens mandados para o
+    PS4; instalam um por vez", "Esse já está indo para o PS4".
+- 2026-12-07 (T059): **"Outros arquivos"** no fim da Biblioteca (recolhido; aberto/fechado
+  sobrevive ao redesenho), no lugar de "arquivos com problema". Junta:
+  - arquivos cujo Title ID **não tem jogo base em lugar nenhum** (biblioteca, PS4 ou enviando, sem contar
+    falho/cancelado): saem da lista principal e aparecem com tipo, nome, Title ID, arquivo, tamanho e
+    "Base não encontrada" (dica: "O jogo X não está na biblioteca nem no PS4"), sem Instalar. Jogo com a
+    base na biblioteca, mesmo não instalada, fica na lista principal (o Instalar tudo manda a base
+    primeiro). No filtro Instalando nada é separado;
+  - arquivos ilegíveis (erro de leitura), com o motivo e "Ilegível".
+- 2026-12-07 (T059): faixa de envio sem sombra, no mesmo tom do menu lateral. Sem envio em andamento ela
+  mostra só "N falha(s)" / "N esperando a vez", sem frase; sem envio nem falha, não aparece.

@@ -25,7 +25,7 @@
 </svg>
 
 <aside class="side">
-  <a class="brand" href="#biblioteca" aria-label="PKG2PS4">
+  <a class="brand" href="#library" aria-label="PKG2PS4">
     <svg class="logo" viewBox="0 0 52.4933 6.7733" aria-hidden="true">
       <path class="two" d="M29.6333 6.7733L29.6333 5.08L24.5533 5.08L24.5533 4.2333L29.6333 4.2333L29.6333 0L22.86 0L22.86 1.6933L27.94 1.6933L27.94 2.54L22.86 2.54L22.86 6.7733Z"/>
       <path d="M45.72 0L45.72 4.2333L50.8 4.2333L50.8 6.7733L52.4933 6.7733L52.4933 0L50.8 0L50.8 2.54L47.4133 2.54L47.4133 0Z"/>
@@ -37,11 +37,10 @@
     </svg>
   </a>
   <nav class="nav" aria-label="Seções">
-    <a href="#biblioteca" data-tab="biblioteca">Biblioteca <span class="count" id="count-biblioteca"></span></a>
+    <a href="#library" data-tab="library">Biblioteca <span class="count" id="count-library"></span></a>
     <a href="#ps4" data-tab="ps4">No PS4 <span class="count" id="count-ps4"></span></a>
-    <a href="#config" data-tab="config">Configurações</a>
+    <a href="#settings" data-tab="settings">Configurações</a>
   </nav>
-  <button class="now" id="now" hidden title="Ver o que está instalando"></button>
   <div class="side-foot">
     <div class="conn" id="conn" title="Ligação com o servidor"><span class="dot"></span><span class="txt">Conectando…</span></div>
     <div class="ps4ip" id="side-ip"></div>
@@ -50,9 +49,10 @@
 
 <main>
   <div class="bar-msg bad" id="offline" hidden>Sem ligação com o servidor. Reconectando…</div>
-  <div class="bar-msg warn" id="noip" hidden>Informe o IP do PS4 em <a href="#config">Configurações</a>.</div>
+  <div class="bar-msg warn" id="noip" hidden>Informe o IP do PS4 em <a href="#settings">Configurações</a>.</div>
+  <div class="bar-msg demo" id="demo" hidden>Modo demonstração: nada vai para o PS4; os envios são simulados nesta página. <a href="/">Sair</a></div>
 
-  <section id="tab-biblioteca" class="tab" hidden>
+  <section id="tab-library" class="tab" hidden>
     <header class="head">
       <h1>Biblioteca</h1>
       <span class="status" id="lib-status"></span>
@@ -71,7 +71,7 @@
       <span class="spacer"></span>
       <span class="caption" id="lib-alltext"></span>
       <button class="btn primary" id="lib-all"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg>Instalar tudo</button>
-      <button class="btn" id="queue-clear" hidden title="Tirar da lista os itens concluídos, falhos e cancelados">Limpar terminados</button>
+      <button class="btn" id="queue-clear" hidden title="Tirar da lista os envios que falharam ou foram cancelados">Limpar falhas</button>
     </div>
     <div id="lib-list" class="groups"></div>
   </section>
@@ -88,7 +88,7 @@
     <div id="ps4-list" class="groups"></div>
   </section>
 
-  <section id="tab-config" class="tab" hidden>
+  <section id="tab-settings" class="tab" hidden>
     <header class="head"><h1>Configurações</h1></header>
     <div class="panel">
       <h2>PS4</h2>
@@ -128,6 +128,9 @@
     </div>
   </section>
 </main>
+
+<!-- O que está indo para o PS4: faixa no pé da página, só enquanto há envio (leva ao filtro Instalando). -->
+<button class="now" id="now" hidden title="Ver o que está instalando"></button>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="/app.js"></script>
