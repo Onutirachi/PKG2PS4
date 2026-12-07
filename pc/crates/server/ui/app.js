@@ -97,12 +97,12 @@ const ic = (name) => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/
 // confirmação; o que ainda espera a vez só sai da lista. Falhou/cancelado: só "Tentar de novo" (a
 // limpeza fica no "Limpar falhas" do filtro Instalando).
 const JOB_ACTIONS = {
-  queued: [['remove', 'act.cancel', 'stop']],
-  preparing: [['cancel', 'act.cancel', 'stop']],
-  sending: [['cancel', 'act.cancel', 'stop']],
-  transferring: [['pause', 'act.pause', 'pause'], ['cancel', 'act.cancel', 'stop']],
+  queued: [['remove', 'act.cancel', 'x']],
+  preparing: [['cancel', 'act.cancel', 'x']],
+  sending: [['cancel', 'act.cancel', 'x']],
+  transferring: [['pause', 'act.pause', 'pause'], ['cancel', 'act.cancel', 'x']],
   installing: [],
-  paused: [['resume', 'act.resume', 'play'], ['cancel', 'act.cancel', 'stop']],
+  paused: [['resume', 'act.resume', 'play'], ['cancel', 'act.cancel', 'x']],
   failed: [['retry', 'act.retry', null]],
   cancelled: [['retry', 'act.retry', null]],
   done: [],
@@ -211,7 +211,12 @@ function installSet(items, jobs) {
   const baseComing = !!base;
   const out = [];
   if (base) out.push(base);
-  const patches = free.filter((it) => it.role === 'patch' && !blockReason(it, baseComing));
+  // Update já indo para o PS4: outro arquivo da mesma versão ou mais velho (ex.: o "_backport" ao lado
+  // do normal) não entra, senão o mesmo update iria duas vezes.
+  const going = items.filter((it) => it.role === 'patch' && openJob(jobs.get(it.path)))
+    .reduce((v, it) => (!v || cmpVersion(it.version, v) > 0 ? it.version : v), null);
+  const patches = free.filter((it) => it.role === 'patch' && !blockReason(it, baseComing)
+    && !(going && cmpVersion(it.version, going) <= 0));
   if (patches.length) out.push(patches.reduce((a, b) => (cmpVersion(b.version, a.version) > 0 ? b : a)));
   for (const it of free) {
     if ((it.role === 'dlc' || it.role === 'other') && !blockReason(it, baseComing)) out.push(it);
@@ -270,18 +275,30 @@ function libMatches(it, q, job) {
   }
 }
 
-// Primeira linha do arquivo: selo do tipo e o que distingue o arquivo dentro do jogo (a versão para
-// jogo e atualização, o nome para DLC).
-function fileLine(role, title, version) {
+// Arquivo em andares (T057): em cima o que distingue o arquivo dentro do jogo (a versão para jogo e
+// atualização, o nome para DLC); embaixo os selos: tipo e depois `tags` (tamanho, firmware…), cada um
+// texto ou { text, title, cls }. O nome do arquivo vem depois, na linha `.sub` de quem chama. O tamanho
+// vai por último, em amarelo (sizeTag).
+function fileLine(role, title, version, tags = []) {
   const byVersion = role === 'base' || role === 'patch';
-  const name = byVersion ? fmtVersion(version) : title;
-  return `<div class="line"><span class="kind ${role}">${esc(roleLabel(role))}</span>`
-    + (name ? `<b${byVersion ? ' class="mono"' : ''}>${esc(name)}</b>` : '')
+  const name = (byVersion ? fmtVersion(version) : title) || title;
+  const tag = (x) => (typeof x === 'string' ? { text: x } : x);
+  return `<div class="line">`
+    + (name ? `<b${byVersion && version ? ' class="mono"' : ''}>${esc(name)}</b>` : '')
     + (!byVersion && version ? `<span class="v">${esc(fmtVersion(version))}</span>` : '')
+    + `</div><div class="tags"><span class="kind ${role}">${esc(roleLabel(role))}</span>`
+    + tags.filter((x) => x && tag(x).text).map(tag)
+      .map((x) => `<span class="tag${x.cls ? ` ${x.cls}` : ''}"${x.title ? ` title="${esc(x.title)}"` : ''}>${esc(x.text)}</span>`).join('')
     + '</div>';
 }
+const fwTag = (fw) => (fw ? { text: `FW ${fw}`, title: t('row.fw') } : null);
+const sizeTag = (n) => ({ text: fmtSize(n), cls: 'size' });
+// DLC só licença: o PKG diz pelo tipo de conteúdo (0x1C, "AL"), não por adivinhação.
+const licTag = (it) => (it.license ? { text: t('tag.license'), title: t('tag.licenseTitle'), cls: 'lic' } : null);
 
-// Coluna da situação sem item na fila: só três estados (Instalado, Não instalado, Base ausente).
+// Coluna da situação sem item na fila: só três estados (Instalado, Não instalado, Depois da base).
+// "Depois da base" é cinza: na lista principal o jogo base sempre está na biblioteca (sem base em
+// lugar nenhum, o arquivo vai para "Outros arquivos"), então não é problema, só ordem.
 // Atualização mais nova que a do console conta como não instalada; mais velha, como instalada.
 function statusHtml(it) {
   const st = S.badges[it.id];
@@ -292,7 +309,7 @@ function statusHtml(it) {
     case 'installed': return `<span class="st mark ok">${esc(t('badge.installed'))}</span>`;
     case 'older': return `<span class="st mark ok" title="${esc(olderText(v))}">${esc(t('badge.installed'))}</span>`;
     case 'base_missing':
-      return `<span class="st mark warn" title="${esc(t('badge.baseMissingTitle'))}">${esc(t('badge.baseMissing'))}</span>`;
+      return `<span class="st mark none" title="${esc(t('badge.baseMissingTitle'))}">${esc(t('badge.baseMissing'))}</span>`;
     default: return '';
   }
 }
@@ -347,11 +364,8 @@ function jobActionsHtml(j) {
 }
 
 function libRow(it, job) {
-  const sub = [UI.hosts.has(it.path) ? t('row.madeFor', { tid: it.title_id }) : '', baseName(it.path), it.parts > 1 ? count('row.parts', it.parts) : '']
-    .filter(Boolean).join(' · ');
-  // Tamanho e firmware mínimo numa coluna própria, como a situação.
-  const facts = `<div class="facts"><span class="size">${esc(fmtSize(it.size))}</span>`
-    + `<span class="fw"${it.required_firmware ? ` title="${esc(t('row.fw'))}">FW ${esc(it.required_firmware)}` : '>'}</span></div>`;
+  const tags = [licTag(it), fwTag(it.required_firmware), it.parts > 1 ? count('row.parts', it.parts) : '',
+    UI.hosts.has(it.path) ? t('row.madeFor', { tid: it.title_id }) : '', sizeTag(it.size)];
   let state;
   let actions;
   let detail = '';
@@ -374,10 +388,9 @@ function libRow(it, job) {
       ? `<button class="btn small icon off" aria-disabled="true" aria-label="${esc(t('act.install'))}" data-why="${esc(why)}" title="${esc(why)}">${ic('install')}</button>`
       : `<button class="btn small icon go" data-install="${esc(it.path)}" aria-label="${esc(t('act.install'))}" title="${esc(t('act.installTitle'))}" ${sending ? 'disabled' : ''}>${ic('install')}</button>`;
   }
-  return `<li class="row" title="${esc(it.path)}"${job ? ` data-jobrow="${esc(job.id)}" data-sig="${esc(jobSig(job))}"` : ''}>
-    <div class="name">${fileLine(it.role || 'other', it.title || baseName(it.path), it.version)}
-      <div class="sub">${esc(sub)}</div>${detail}</div>
-    ${facts}
+  return `<li class="row" title="${esc(it.path)}" data-path="${esc(it.path)}"${job ? ` data-jobrow="${esc(job.id)}" data-sig="${esc(jobSig(job))}"` : ''}>
+    <div class="name">${fileLine(it.role || 'other', it.title || baseName(it.path), it.version, tags)}
+      <div class="sub">${esc(baseName(it.path))}</div>${detail}</div>
     <div class="state">${state}</div>
     <div class="actions">${actions}</div>
   </li>`;
@@ -477,7 +490,7 @@ function renderLibrary() {
         <div class="game-head"><h3>${esc(g.title)}</h3>
           <span class="spacer"></span>
           ${set.length > 1 ? `<button class="btn small" data-installset="${esc(JSON.stringify(set.map((it) => it.path)))}"
-            title="${esc(`${count('lib.count', set.length)} · ${fmtSize(size)}`)}">${ic('install')}${esc(t('act.installAll'))}</button>` : ''}
+            title="${esc(`${count('lib.count', set.length)} · ${fmtSize(size)}`)}">${ic('install')}${esc(count('act.installN', set.length))}</button>` : ''}
         </div>
         <div class="label">${esc(label.join(' · '))}</div>
         <ul class="rows">${g.items.map((it) => libRow(it, jobs.get(it.path))).join('')}</ul>
@@ -499,24 +512,38 @@ function renderLibrary() {
     html += `<details class="others"${UI.othersOpen ? ' open' : ''}><summary>${esc(t('lib.others'))} <span class="count">${n}</span>
         <span class="why">${esc(t('lib.othersWhy'))}</span></summary>
       <ul class="rows">${others.map((it) => `<li class="row simple" title="${esc(it.path)}">
-          <div class="name">${fileLine(it.role || 'other', it.title || baseName(it.path), it.version)}
-            <div class="sub">${esc([it.title_id, baseName(it.path)].filter(Boolean).join(' · '))}</div></div>
-          <div class="st mono">${esc(fmtSize(it.size))}</div>
+          <div class="name">${fileLine(it.role || 'other', it.title || baseName(it.path), it.version, [it.title_id, licTag(it), fwTag(it.required_firmware), sizeTag(it.size)])}
+            <div class="sub">${esc(baseName(it.path))}</div></div>
           <div class="st mark warn" title="${esc(t('lib.othersTitle', { tid: it.title_id }))}">${esc(t('lib.baseNotFound'))}</div></li>`).join('')}
         ${bad.map((it) => `<li class="row simple" title="${esc(it.path)}">
-          <div class="name"><div class="line"><b>${esc(baseName(it.path))}</b></div><div class="sub err">${esc(tx(it.error))}</div></div>
-          <div class="st mono">${esc(fmtSize(it.size))}</div>
+          <div class="name"><div class="line"><b>${esc(baseName(it.path))}</b></div>
+            <div class="tags"><span class="tag size">${esc(fmtSize(it.size))}</span></div><div class="sub err">${esc(tx(it.error))}</div></div>
           <div class="st mark bad">${esc(t('lib.unreadable'))}</div></li>`).join('')}</ul></details>`;
   }
   list.innerHTML = html;
+  // O redesenho não apaga o realce do "Instalar tudo" do jogo que está sob o mouse.
+  const hov = list.querySelector('[data-installset]:hover, [data-installset]:focus-visible');
+  if (hov) markSet(hov, true);
   renderAll(toInstall, jobs);
+}
+
+// Mouse (ou foco) no "Instalar tudo" de um jogo: realça os arquivos que ele manda e apaga os outros.
+function markSet(btn, on) {
+  const game = btn.closest('.game');
+  if (!game) return;
+  const paths = new Set(JSON.parse(btn.dataset.installset));
+  game.classList.toggle('picking', on);
+  for (const row of game.querySelectorAll('.row')) row.classList.toggle('pick', on && paths.has(row.dataset.path));
 }
 
 // "Instalar tudo" do topo: o que estiver filtrado.
 function renderAll(items) {
   UI.allPaths = items.map((it) => it.path);
   const size = items.reduce((n, it) => n + (it.size || 0), 0);
-  $('lib-alltext').textContent = items.length ? `${count('lib.count', items.length)} · ${fmtSize(size)}` : '';
+  // A contagem vai no rótulo ("Instalar os 20"), para não se confundir com o "Instalar os 2" de um jogo.
+  $('lib-alltext').textContent = items.length ? fmtSize(size) : '';
+  $('lib-all-label').textContent = items.length ? count('act.installN', items.length) : t('act.installAll');
+  UI.allWhat = `${count('lib.count', items.length)} · ${fmtSize(size)}`;
   $('lib-all').disabled = !items.length || UI.sending.size > 0;
   $('lib-all').hidden = UI.libFilter === 'active';
   $('lib-alltext').hidden = UI.libFilter === 'active';
@@ -544,7 +571,7 @@ async function install(paths, what) {
 function installAll() {
   const paths = UI.allPaths.slice();
   if (!paths.length) return;
-  if (paths.length > 1 && !confirm(t('confirm.installAll', { what: $('lib-alltext').textContent }))) return;
+  if (paths.length > 1 && !confirm(t('confirm.installAll', { what: UI.allWhat }))) return;
   install(paths, count('toast.sentMany', paths.length));
 }
 
@@ -592,7 +619,15 @@ function renderInstalled() {
   if (inst.scanning) parts.push(t('ps4.reading'));
   else if (inst.waiting_queue) parts.push(t('ps4.waiting'));
   if (inst.scanned_at) parts.push(`${count('ps4.count', inst.items.length)} · ${t('ps4.read', { ago: fmtAgo(inst.scanned_at) })}`);
-  $('ps4-status').innerHTML = esc(parts.join(' · ')) + (inst.error ? `${parts.length ? ' · ' : ''}<span class="err">${esc(tx(inst.error))}</span>` : '');
+  $('ps4-status').textContent = parts.join(' · ');
+  // Falha na leitura: aviso em faixa, com a frase de cima dizendo de quando é a lista e o erro técnico
+  // embaixo, menor (antes era um texto vermelho comprido no cabeçalho).
+  const err = $('ps4-err');
+  err.hidden = !inst.error || inst.scanning;
+  if (inst.error) {
+    const head = inst.scanned_at ? t('ps4.errStale', { ago: fmtAgo(inst.scanned_at) }) : t('ps4.err');
+    err.innerHTML = `<div><div>${esc(head)}</div><div class="detail">${esc(tx(inst.error))}</div></div>`;
+  }
   $('ps4-scan').disabled = inst.scanning;
   $('ps4-scan').classList.toggle('busy', inst.scanning);
 
@@ -634,11 +669,10 @@ function renderInstalled() {
     <ul class="rows">${g.items.map((it) => {
       const role = INSTALLED_ROLE[it.kind] || 'other';
       const sub = tx(it.error) || it.content_id || it.pkg_path;
-      return `<li class="row simple${it.error ? ' err' : ''}" title="${esc(it.pkg_path)}">
-        <div class="name">${fileLine(role, it.title || it.dlc_label || 'DLC', it.version)}
+      const tags = [t(it.storage === 'external' ? 'ps4.external' : 'ps4.internal'), sizeTag(it.size)];
+      return `<li class="row bare${it.error ? ' err' : ''}" title="${esc(it.pkg_path)}">
+        <div class="name">${fileLine(role, it.title || it.dlc_label || 'DLC', it.version, tags)}
           <div class="sub">${esc(sub)}</div></div>
-        <div class="st mono">${esc(fmtSize(it.size))}</div>
-        <div class="st faint">${esc(t(it.storage === 'external' ? 'ps4.external' : 'ps4.internal'))}</div>
       </li>`;
     }).join('')}</ul></div>
   </article>`;
@@ -1092,6 +1126,12 @@ function bind() {
   $('lib-list').addEventListener('toggle', (e) => {
     if (e.target.matches('details.others')) UI.othersOpen = e.target.open;
   }, true);
+  for (const [ev, on] of [['mouseover', true], ['mouseout', false], ['focusin', true], ['focusout', false]]) {
+    $('lib-list').addEventListener(ev, (e) => {
+      const b = e.target.closest('[data-installset]');
+      if (b && !(e.relatedTarget && b.contains(e.relatedTarget))) markSet(b, on);
+    });
+  }
   $('lib-list').addEventListener('click', (e) => {
     if (!CONN.live) return;
     const b = e.target.closest('button');

@@ -4,7 +4,6 @@ Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
 - [Descoberta do PS4 na rede](specs/20261207-1103-descoberta-ps4/spec.md) — em andamento
-- [Revisão de design da interface](specs/20261207-1136-revisao-design/spec.md) — em andamento
 - [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
 
 Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
@@ -50,7 +49,14 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   `Localized`); a página escolhe com `tx()`. CLI e logs continuam em português. Campo `license` no
   lugar de comparar o `kind`. Biblioteca no estado versão 3: relê os PKGs uma vez ao abrir.
   O `target/debug/pkg2ps4.exe` estava em uso pelo `serve` aberto: o teste foi com `target/t056/`.
-- **Próximo: T057** (revisão de design com a skill design-critique, nos dois idiomas).
+- **T057 feito** (spec, Decisões 2026-12-07 T057): crítica de design e ajustes com o usuário. Correção do
+  "Instalar tudo" (update de mesma versão ia duas vezes); Cancelar com X; "Depois da base" em cinza;
+  menu do celular em duas linhas e ícones no menu; capas de 128 px (96 abaixo de 1100 px); realce do que
+  o "Instalar os N" do jogo manda; contagem nos rótulos; arquivo em três andares (nome; selos de tipo,
+  SÓ LICENÇA, FW e tamanho em amarelo; arquivo); situação fixa em 148 px e, com a lista abaixo de 500 px,
+  embaixo do nome. Depois, as sobras da crítica: falha ao ler o console numa faixa de aviso com frase
+  formal, "Salvar" sem azul, alvos de toque de 44 px no celular. Nada pendente da crítica.
+  O `serve` aberto do usuário precisa ser reaberto com o build novo para ver.
 - **T036 feito** (spec, Decisões 2026-12-07 T036): payload 0.2.2 com uma thread só no `accept` (o
   `sceNetSocketAbort` não acorda quem está preso nele), `SO_REUSEADDR`, shutdown limpo; o servidor anota
   falhas em `failures.log` na pasta de dados. Não reproduzido: o `accept` falhar e o socket ser refeito
@@ -60,7 +66,7 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   cópia por FTP + instalação local. Precisa do console.
 - T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente
   do navegador (janela em primeiro plano como dona; `unsafe_code` agora `deny` com `allow` local).
-- Depois: T054 (descoberta UDP 987), T031/T034 e o T060.
+- **Próximo**: T054 (descoberta UDP 987), T031/T034 e o T060; T035 (DLC só licença) quando o console estiver à mão.
 - Python no Windows: gravar com `newline=''` (senão vira CRLF).
 - Linux: mandar o tar por um `ssh … "cat > /tmp/pc.tgz"` separado e só depois rodar o script com
   `bash -s` (os dois no mesmo stdin = código não chega). Em `~/pkg2ps4-build/src/` fica o **conteúdo** de

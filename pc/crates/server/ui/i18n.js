@@ -48,7 +48,7 @@ const STRINGS = {
     'now.failed': { one: '{n} falha', other: '{n} falhas' },
 
     // tempo
-    'ago.now': 'agora há pouco',
+    'ago.now': 'há pouco',
     'ago.min': 'há {n} min',
     'ago.h': 'há {n} h',
     'ago.date': 'em {date}',
@@ -80,6 +80,7 @@ const STRINGS = {
     'act.install': 'Instalar',
     'act.installTitle': 'Instalar no PS4',
     'act.installAll': 'Instalar tudo',
+    'act.installN': { one: 'Instalar 1', other: 'Instalar os {n}' },
 
     // situação de um arquivo
     'block.license': 'DLC só de licença: ainda não dá para instalar por aqui.',
@@ -90,11 +91,13 @@ const STRINGS = {
     'badge.none': 'Não instalado',
     'badge.onPs4': 'No PS4: v{v}',
     'badge.installed': 'Instalado',
-    'badge.baseMissing': 'Base ausente',
-    'badge.baseMissingTitle': 'O jogo base não está no PS4 nem indo para ele',
+    'badge.baseMissing': 'Depois da base',
+    'badge.baseMissingTitle': 'O jogo base ainda não está no PS4. O Instalar tudo do jogo manda os dois, a base primeiro.',
     'row.madeFor': 'feita para {tid}',
     'row.parts': { one: '{n} parte', other: '{n} partes' },
     'row.fw': 'Firmware mínimo do PS4',
+    'tag.license': 'só licença',
+    'tag.licenseTitle': 'DLC só licença: não traz dados, libera conteúdo que já vem no jogo. Ainda não instala por aqui (o PS4 recusa pelo envio pela rede).',
     'row.noBase': 'Sem o jogo base no PS4 nem indo para ele',
 
     // Biblioteca
@@ -150,6 +153,8 @@ const STRINGS = {
     'ps4.search': 'Buscar nome ou Title ID',
     'ps4.searchLabel': 'Buscar no PS4',
     'ps4.reading': 'Lendo o console…',
+    'ps4.err': 'Não foi possível ler o console.',
+    'ps4.errStale': 'Não foi possível ler o console. A lista é da última leitura, feita {ago}.',
     'ps4.waiting': 'Leitura esperando os envios terminarem',
     'ps4.count': { one: '{n} item', other: '{n} itens' },
     'ps4.read': 'lido {ago}',
@@ -261,6 +266,7 @@ const STRINGS = {
     'act.install': 'Install',
     'act.installTitle': 'Install on the PS4',
     'act.installAll': 'Install all',
+    'act.installN': { one: 'Install 1', other: 'Install all {n}' },
 
     'block.license': 'License-only DLC: it can’t be installed from here yet.',
     'block.installed': 'Already on the PS4 in this version.',
@@ -270,11 +276,13 @@ const STRINGS = {
     'badge.none': 'Not installed',
     'badge.onPs4': 'On PS4: v{v}',
     'badge.installed': 'Installed',
-    'badge.baseMissing': 'Base missing',
-    'badge.baseMissingTitle': 'The base game is not on the PS4 or on its way',
+    'badge.baseMissing': 'After the base',
+    'badge.baseMissingTitle': 'The base game is not on the PS4 yet. The game’s Install all sends both, base first.',
     'row.madeFor': 'made for {tid}',
     'row.parts': { one: '{n} part', other: '{n} parts' },
     'row.fw': 'Minimum PS4 firmware',
+    'tag.license': 'license only',
+    'tag.licenseTitle': 'License-only DLC: it carries no data and unlocks content already in the game. It can’t be installed from here yet (the PS4 refuses it over the network).',
     'row.noBase': 'No base game on the PS4 or on its way',
 
     'lib.add': 'Add files',
@@ -327,6 +335,8 @@ const STRINGS = {
     'ps4.search': 'Search name or Title ID',
     'ps4.searchLabel': 'Search the PS4',
     'ps4.reading': 'Reading the console…',
+    'ps4.err': 'Could not read the console.',
+    'ps4.errStale': 'Could not read the console. The list is from the last reading, {ago}.',
     'ps4.waiting': 'Reading waits for installs to finish',
     'ps4.count': { one: '{n} item', other: '{n} items' },
     'ps4.read': 'read {ago}',
