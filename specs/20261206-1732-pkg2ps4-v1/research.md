@@ -214,3 +214,81 @@ DLC "GTA V: Pre-order Cash Bonus" (PS4AC, 1,6 MB) instalada com `pkg2ps4 install
   (b) algo no nosso payload (ex.: chamadas de progresso por ~23 min) derrubou o processo; (c) o uso do FTP
   afetou o mesmo processo. Investigar no T024: depois de reiniciar, (1) instalar sem usar FTP e ver se o
   payload sobrevive; (2) com o payload ocioso, rodar a varredura pelo FTP e ver se ele sobrevive.
+
+## 11. Onde está o limite de ~12 MB/s (2026-12-06)
+Medido com o payload caído (sem risco para o teste de §10), lendo 300 MB de `/user/app/CUSA00411/app.pkg`
+pelo FTP do GoldHEN:
+- PS4 → PC (Windows, `pkg2ps4 ftp get`): ~11 MB/s.
+- PS4 → Linux (curl, placa em 1000 Mb/s): 11,7 MB/s.
+- Linux → PC (SSH, aes128-gcm, 500 MB): 111 MB/s.
+
+O PC e o bridge do Hyper-V passam de gigabit; o PS4 entrega ~100 Mbit/s nas duas direções e para qualquer
+máquina. O gargalo está no elo do PS4 (porta do switch, cabo ou negociação da placa do console). Não é
+problema do programa. Sugerir ao usuário trocar o cabo/porta do PS4 e conferir o LED de velocidade do switch.
+Obs.: curl no FTP do GoldHEN precisa de `--disable-epsv` e de offset abaixo do SIZE truncado (§9).
+- Depois de o usuário recrimpar o cabo do PS4: mesmos números (PS4 → PC ~11 MB/s, PS4 → Linux 11,7 MB/s).
+  Próximo a isolar: porta do switch (usar a do PC) e cabo (usar o do PC).
+- 2026-12-07: segunda recrimpagem e depois troca do cabo: continua PS4 → PC ~11 MB/s, PS4 → Linux 11,7 MB/s.
+  Cabo descartado. Falta isolar a porta/equipamento no caminho (testar o PS4 na porta do PC) e, por último,
+  a placa do console.
+- Em repouso o PS4 sai da rede (sem ping, 9090 e 2121 fechadas); depois de acordar o FTP do GoldHEN veio
+  desligado e precisou ser religado no menu (dado para o T024).
+- Causa provável: o GoldHEN entra por um modchip (Lucyfox Pico Mini B, PPPwn) soldado internamente nos
+  terminais do RJ45 do PS4. Mesmo desligado depois da injeção, ele continua eletricamente nos pares
+  (derivação/capacitância), o que costuma impedir gigabit (4 pares, alta frequência) e deixar só 100 Mbit/s
+  (2 pares). Bate com: troca de cabo sem efeito, PC e Linux iguais, teto exato de 11,7 MB/s. Confirmar pelo
+  LED/página do switch ou trocando a porta. Limite de hardware: o programa não muda; esperar ~11,7 MB/s.
+- Wi-Fi do PS4 (IP 192.168.0.200, mesmo teste): PS4 → PC ~4,1 MB/s, PS4 → Linux 3,6 MB/s, ping 5–6 ms.
+  Mesmo em 100 Mbit/s, o cabo é ~3× mais rápido; recomendar cabo para PKGs grandes. O IP muda conforme a
+  interface (cabo .92, Wi-Fi .200): a configuração do IP precisa ser fácil de trocar (T052).
+- Console: **PS4 Slim** (porta gigabit). Cabo conferido pelo usuário com testador (8 vias ok) e num notebook
+  (~500 Mbit/s, o plano contratado). Conclusão: o limite de 100 Mbit/s está dentro do console: o modchip
+  soldado nos terminais do RJ45 ou dano da solda num par do conector/transformador. Não tem solução por
+  software. Confirmação sugerida: "Testar conexão à Internet" do PS4 com cabo (esperado ~90–95 Mbit/s).
+  O Slim tem Wi-Fi 5 GHz: medir de novo forçando 5 GHz.
+- Wi-Fi 5 GHz pelo hotspot do Windows (MediaTek MT7922, PS4 em 192.168.137.89; o PS4 não enxerga o 5 GHz do
+  roteador do usuário): **PS4 → PC 22,6 MB/s, PC → PS4 19,0 MB/s** (STOR de 300 MB em /data, apagado depois).
+  A 1ª leitura logo após conectar deu 11,9 MB/s. Confirma que o PS4 passa de 100 Mbit/s: o limite do cabo é
+  físico na porta do console. Sugestão ao usuário: 5 GHz do roteador em canal 36–48 (fora de DFS) com nome
+  próprio. Script do hotspot (temporário) no scratchpad da sessão (WinRT NetworkOperatorTetheringManager).
+- FTP do GoldHEN: `RETR` com REST de 3.000.000.000 respondeu **550**; com 1.200.000.000 funciona. O REST
+  parece limitado a 2³¹ (assinado 32 bits). Ler o fim de um app.pkg maior que 2 GB pelo FTP não funciona.
+- **5 GHz do roteador** (usuário forçou a faixa; PS4 em 192.168.0.200, ping 2–6 ms): PS4 → PC 25–28 MB/s,
+  PC → PS4 24,0 MB/s, PS4 → Linux 27,6 MB/s. Mais que o dobro do cabo (~11,7). Passa a ser a ligação
+  recomendada neste console enquanto a porta de rede estiver limitada. Hotspot do PC desligado.
+
+## 12. T024 — repouso e payload (2026-12-07)
+- Depois do incidente de §10 o PS4 passou por repouso (sem reiniciar). Ao acordar, BinLoader e FTP precisaram
+  ser religados no menu do GoldHEN. Enviar o payload 0.2.1 (Wi-Fi, 192.168.0.200): BinLoader aceitou, o
+  `_main` não rodou (nenhuma linha nova no log, portas 12850–12853 fechadas). **O repouso não limpa o estado
+  que impede novos payloads de rodar**. Correção: o usuário confirmou que o PS4 **tinha sido reiniciado**
+  (e o HEN reinjetado) antes, durante os testes de cabo; depois disso houve repouso. Então o "aceita e não
+  roda" não é só resto do incidente de §10.
+- Reinício + HEN reinjetado (Wi-Fi, .200): BinLoader 9090 e FTP abertos. Li o log pelo FTP (veio vazio) e
+  mandei o payload: a conexão à 9090 falhou no meio e **o console travou e reiniciou**. Não se sabe se foi o
+  payload, o FTP logo após a injeção, ou instabilidade do HEN recém-injetado.
+- A referência (RPI, cfgcodelab/neeitr0n) usa o mesmo padrão nosso (`_main` cria thread e retorna 0), uma
+  thread só, accept não bloqueante com sleep de 1 s e refaz o socket em erro. Ela pede no GoldHEN
+  "Enable BinLoader Server" **e "Enable Rest Mode Support"**, e o RPI sobrevive ao repouso (instala em repouso
+  com "Permanecer conectado à Internet").
+- A injeção do HEN (Lucyfox/PPPwn) leva ~15 min. Objetivo do usuário: nunca precisar reiniciar/reinjetar
+  por causa do nosso payload; usar repouso em vez de desligar.
+- Reinício + GoldHEN 2.4b18.x novo (usuário acha b18.14), Wi-Fi .200: payload 0.2.1 enviado **uma vez**, sem
+  ler FTP antes: subiu na 12850 na hora.
+- **Instalação pela fila (`pkg2ps4 serve` + API), sem FTP:** Crash Bandicoot completo (jogo 22,7 GB, patch
+  1.07, 2 DLCs) em ~14 min (tasks 94, 96, 97, 98), 24–39 MB/s, % do PC = % do console o tempo todo. Payload
+  respondeu do começo ao fim (3 de 57 `/health` com timeout de 3 s durante a transferência, com o Wi-Fi
+  cheio). Jogo: PC terminou de servir em ~700 s, "concluído" ~15 s depois (regra dos 15 s sem conexão).
+  Obs.: não passou dos 23 min do incidente (§10); a hipótese "polling longo derruba" segue aberta, mas
+  14 min de progresso a cada segundo passaram sem problema.
+- **FTP com o payload ocioso:** 5 varreduras seguidas (`pkg2ps4 installed`, 29 itens em ~6 s cada) e o
+  payload seguiu respondendo depois de cada uma. O FTP sozinho não derruba o payload.
+- **Repouso (T024):** com o payload 0.2.1 ocioso, PS4 em repouso por ~3 min: ficou fora da rede o tempo todo
+  (1 ping em 12 respondeu; payload, 9090 e 2121 mudos). Não se confirmou se "Permanecer conectado à Internet"
+  e o "Rest Mode Support" do GoldHEN estavam ligados. Ao acordar: **o payload respondeu de primeira, sem
+  reenvio**; `/api/app/exists` e `/api/task/progress` funcionaram; BinLoader e FTP voltaram ligados.
+  Instalar *durante* o repouso (como a referência anuncia) fica sem testar.
+- Conclusão sobre "precisa reiniciar": o envio único com o HEN recém-carregado funciona e o payload aguenta
+  repouso, instalação longa e FTP. O "aceita e não roda" apareceu depois de reenvios sobre instâncias
+  existentes e após repouso com o payload morto. Regra: **nunca reenviar se algum payload responde; reenviar
+  no máximo uma vez quando nenhum responde** (hoje o worker tenta a cada 30 s durante a transferência).

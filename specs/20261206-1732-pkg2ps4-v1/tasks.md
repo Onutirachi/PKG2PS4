@@ -25,7 +25,8 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [x] T022 `/api/install` (BGFT: jogo, DLC, patch) com metadados vindos do PC; `/api/task/progress`;
       pause/resume/stop/unregister; `/api/app/exists`.
 - [x] T023 Teste de instalação real pela CLI (`pkg2ps4 install <arquivo>`) com servidor de arquivos simples. `[PS4]` — DLC ok; CoD BO2 (32,5 GB) ok, % do console = % do PC = barra do PS4. O sinal de fim pelo console ficou sem medir (payload caiu, research §10): medir na próxima instalação.
-- [ ] T024 Teste de rest mode: payload continua vivo? reconecta? `[PS4]`
+- [x] T024 Teste de rest mode: payload continua vivo? reconecta? `[PS4]` — vivo e respondendo depois de
+      acordar, sem reenvio (research §12). No repouso o console sai da rede.
 
 ## Fase 3 — Servidor de arquivos e orquestração (PC)
 - [x] T030 Servidor de arquivos: Range completo, HEAD, 416, query string ignorada, tokens aleatórios,
@@ -49,7 +50,8 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [ ] T043 Comparação biblioteca × instalado (selos: novo, instalado, update, mais novo, base ausente).
 
 ## Fase 5 — Interface
-- [ ] T050 Layout: abas Biblioteca / Fila / No PS4 / Configurações; blocos com ícone e nome no estilo PS4.
+- [ ] T050 Layout: abas Biblioteca / Fila / No PS4 / Configurações; blocos com ícone e nome no estilo PS4;
+      um bloco por jogo (Title ID) com updates e DLCs aninhados embaixo.
 - [ ] T051 Fila com progresso ao vivo (SSE), ações por item, reconexão automática do SSE.
 - [ ] T052 Configurações: IP do PS4, pastas, testar conexão, acesso pela rede com PIN.
 - [ ] T053 Diálogo nativo "adicionar arquivos" (só no próprio PC).
@@ -58,3 +60,5 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [ ] T060 Teste de aceite completo (critérios 1–6 da spec). `[PS4]`
 - [ ] T061 README, build de release (Windows e Linux), ícone do executável.
 - [ ] T062 Rodar a suíte de testes e um teste de fumaça do executável no Linux (WSL).
+
+Tarefas das mini-specs: [payload-reenvio](../20261207-0931-payload-reenvio/tasks.md), [fila-por-title-id](../20261207-0931-fila-por-title-id/tasks.md).

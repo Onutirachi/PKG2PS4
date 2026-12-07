@@ -1,43 +1,40 @@
 # Handoff
 
-Atualizado: 2026-12-06 (-03:00)
+Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
-[specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
+- [Política de reenvio do payload](specs/20261207-0931-payload-reenvio/spec.md) — em andamento
+- [Fila e interface agrupadas por Title ID](specs/20261207-0931-fila-por-title-id/spec.md) — em andamento
+
+Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
 
 ## Estado
-- Console de teste: PS4 11.00, GoldHEN 2.4, IP **192.168.0.92**. PKGs de teste em
-  `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020, T021, T022, T023, T030, T032, T033, T041.
-- Payload 0.2.0 (T021/T022) compilado, ainda não testado no console: 4 threads aceitando na 12850, rotas
-  exatas (`/health`, `/api/install`, `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`,
-  `PUT /api/icon/<cid>`, `/api/shutdown`), log com limite. Testes nativos do JSON em `payload/tests/`.
-- PC: cliente das rotas (`ps4::payload`), códigos de erro em pt-BR (`ps4::errors`), servidor de arquivos com
-  Range e contagem de bytes distintos (`server::files`), CLI `pkg2ps4 install --ip <IP> <pkg>` (porta 12851).
-- Fila (T032): `server::jobs` (itens, pedidos, `queue.json`) e `server::worker` (volta de 1 s; trait
-  `Console` com `Ps4Console` real e um simulado nos testes). Preparação do payload movida para
-  `ps4::console` (usada pela CLI e pelo worker).
-- API + SSE (T033): `server::api`; `pkg2ps4 serve --ip <IP>` sobe fila, worker, API (127.0.0.1:12870) e
-  arquivos (12860). Ainda sem interface (T050); não testado contra o console (fica para quando o CoD
-  terminar).
-- Primeira instalação real ok (DLC GTA V, ver research.md §8). No PS4 ainda há um 0.2.0 travado na 12850 (some ao reiniciar); o 0.2.1 está na 12851.
-- Windows Firewall: o primeiro `pkg2ps4 install` abre a janela de permissão do Windows (usuário clica
-  "Permitir").
+- Console de teste: PS4 **Slim** 11.00, GoldHEN 2.4b18.x (via modchip Lucyfox/PPPwn no RJ45; injeção leva
+  ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
+  (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
+  PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
+- Feito: T001, T002, T010–T014, T020–T024, T030, T032, T033, T041.
+- Payload 0.2.1 no console (12850): 4 threads, rotas exatas (`/health`, `/api/install`,
+  `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
+  `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
+- PC: `ps4::payload`, `ps4::errors`, `ps4::console`, `ps4::ftp`, `ps4::installed`, `server::files`,
+  `server::jobs`, `server::worker`, `server::api`. CLI: `inspect`, `install`, `serve`, `installed`, `ftp`,
+  `payload`.
+- **`pkg2ps4 serve` validado no console** (research §12): Crash completo (jogo 22,7 GB + patch + 2 DLCs) pela
+  API em ~14 min, % do PC = % do console, payload vivo do início ao fim.
+- T024: payload sobrevive ao repouso (responde de primeira ao acordar, sem reenvio). No repouso o PS4 sai da
+  rede. FTP com o payload ocioso não o derruba.
+- Windows Firewall: o primeiro `pkg2ps4 install` abre a janela de permissão do Windows.
 
 ## Próximo passo
-- CoD Black Ops II instalado ("Pronto para usar" ~1 min após o PC servir 100%). Como o console sinaliza o
-  fim pela API ficou sem medir: medir na próxima instalação (o payload estava caído).
-- Ao reiniciar o PS4 (quando o usuário quiser): T024 + investigação de §10 (instalar sem FTP; FTP com
-  payload ocioso). Se o FTP derrubar o payload, mover a varredura para rotas de leitura no nosso payload.
-- Medir a velocidade servindo o PKG da máquina Linux (separar limite do PS4/switch × PC).
-- FTP (T041): `ps4::ftp`, validado no console; SIZE do GoldHEN é truncado em 32 bits (usar LIST), não há
-  ABOR. Ver research.md §9.
-- Instalado (T042, parcial): `ps4::installed` + `pkg2ps4 installed --ip` lista certo, 27 itens em 4,2 s
-  (rede ociosa). Durante uma instalação fica lento (~300 ms por resposta: a rede do PC está ocupada com o
-  PKG). Tudo é cabeado; os ~12 MB/s podem vir de um elo de 100 Mbit/s ou do bridge do Hyper-V (§9).
-- **Incidente (research §10):** durante a instalação do CoD o payload morreu (as duas instâncias) enquanto
-  eu rodava varreduras pelo FTP; o download seguiu. Reenviar não funciona (BinLoader aceita mas não roda)
-  até reiniciar o PS4.
-- Depois: testar `pkg2ps4 serve` com o console (adicionar um PKG pequeno pela API); seguir com T042
-  (varredura do instalado pelo FTP) e T040 (biblioteca).
+- **T025** (política de reenvio do payload): hoje o worker tenta recolocar o payload a cada 30 s durante a
+  transferência. Reenvios sobre instâncias existentes parecem deixar o BinLoader no estado "aceita e não
+  roda" (e talvez travaram o console uma vez). Mudar para: nunca reenviar se algum payload responde
+  (12850–12853); uma tentativa só quando nenhum responde. Ver research §10 e §12.
+- Depois: T044 (fila ordena base → patch → DLC por Title ID), T042 (ligar o instalado ao servidor), T040
+  (biblioteca), T050 (interface com um bloco por jogo e updates/DLCs aninhados; decisões de 2026-12-07 na spec).
+- Em aberto: instalar com o console em repouso (precisa "Permanecer conectado à Internet" e "Rest Mode
+  Support" do GoldHEN; não testado). Hipótese "polling de >23 min derruba o payload" (§10) não foi
+  reproduzida nem descartada.
+- Notas do FTP (§9, §11): SIZE truncado em 32 bits (usar LIST), sem ABOR, REST falha acima de 2³¹.
