@@ -4,7 +4,6 @@ Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
 - [Descoberta do PS4 na rede](specs/20261207-1103-descoberta-ps4/spec.md) — em andamento
-- [Redesenho da interface](specs/20261207-1136-redesenho-interface/spec.md) — em andamento
 - [Interface em pt-BR e inglês](specs/20261207-1136-idiomas-pt-en/spec.md) — em andamento
 - [Revisão de design da interface](specs/20261207-1136-revisao-design/spec.md) — em andamento
 - [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
@@ -17,7 +16,7 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050–T053.
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050–T053, T055.
 - Payload 0.2.1 no console (12850): 4 threads, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
@@ -34,12 +33,15 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   "console na rede" pela 12850 (RST), nunca pela 9090 (research §13).
 
 ## Próximo passo
-- **Próximo: T055** (redesenho pedido pelo usuário depois de usar a interface; tudo em spec, Decisões
-  2026-12-07): menu lateral, sem aba Fila (progresso e ações na Biblioteca + filtro Instalando), Instalar
-  tudo / Instalar por item com bloqueios, título primeiro e selos de tipo à direita, etiqueta de versão
-  instalada + Title ID, estilo do design system **CapturaX** do usuário (artefato
-  `bad8ba1e-7228-4380-8ccf-fca3bbd63172`, `project/tokens.json` e `README.md`) com azul PlayStation e só
-  escuro; fila sem duplicados. Depois T056 (pt-BR + inglês) e T057 (skill design-critique).
+- **T055 feito** (spec, Decisões 2026-12-07 T055): menu lateral, sem aba Fila, progresso e ações na
+  Biblioteca, filtro Instalando, Instalar/Instalar tudo com bloqueios, estilo CapturaX com azul
+  PlayStation. `POST /api/jobs` não duplica mais (`Queue::enqueue`). Conferido só por Edge headless com
+  cópia dos dados e IP falso: **falta você olhar na tela real** (recompilar o `serve`; a página aberta
+  se recarrega sozinha quando o executável muda).
+- **Próximo: T056** (pt-BR + inglês: idioma do navegador, troca nas Configurações guardada no navegador).
+  Os textos estão espalhados em `app.js`/`index.html`; o servidor também manda textos em português
+  (erros, `kind` como "DLC (licença)", que a página usa para reconhecer DLC só licença: trocar por um
+  campo próprio se o T056 traduzir o `kind`). Depois T057 (skill design-critique).
 - T035 novo: DLC só licença (AL) recusada com 0x80990004 (Shadow of the Colossus LifeSword); testar
   cópia por FTP + instalação local. Precisa do console.
 - T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente

@@ -29,7 +29,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::compare::{self, Badges};
 use crate::dialog::{Dialog, DialogError, PickKind, Picker};
 use crate::installed::{Installed, InstalledState};
-use crate::jobs::{Job, NewJob, Queue, QueueError, UserRequest};
+use crate::jobs::{Enqueued, Job, NewJob, Queue, QueueError, UserRequest};
 use crate::library::{
     AddFiles, Library, LibraryError, LibraryItem, LibraryState, PAGE_STALE_AFTER,
 };
@@ -181,11 +181,16 @@ struct AddError {
 
 #[derive(Serialize)]
 struct AddResponse {
+    /// Itens novos.
     added: Vec<Job>,
+    /// Itens falhos ou cancelados do mesmo arquivo que voltaram para a fila.
+    retried: Vec<Job>,
+    /// Já esperavam ou estavam em andamento: nada mudou.
+    ignored: Vec<Job>,
     errors: Vec<AddError>,
 }
 
-/// Acrescenta PKGs à fila (o que já está lá continua).
+/// Acrescenta PKGs à fila (o que já está lá continua), sem duplicar: ver [`Queue::enqueue`].
 ///
 /// Abre o lote todo antes e adiciona os jogos base primeiro, para que updates e DLCs do mesmo lote
 /// já entrem sem o aviso "jogo base ausente"; a fila põe cada um no grupo do seu Title ID.
@@ -221,17 +226,24 @@ async fn add(
     }
     // Ordenação estável: base → patch → DLC, mantendo a ordem do usuário dentro de cada papel.
     opened_ok.sort_by_key(|(_, new)| new.role);
-    let mut added = Vec::new();
+    let (mut added, mut retried, mut ignored) = (Vec::new(), Vec::new(), Vec::new());
     for (path, new) in opened_ok {
-        match q.add(new) {
-            Ok(job) => added.push(job),
+        match q.enqueue(new) {
+            Ok(Enqueued::Added(job)) => added.push(job),
+            Ok(Enqueued::Retried(job)) => retried.push(job),
+            Ok(Enqueued::Ignored(job)) => ignored.push(job),
             Err(e) => errors.push(AddError {
                 path,
                 error: e.to_string(),
             }),
         }
     }
-    Ok(Json(AddResponse { added, errors }))
+    Ok(Json(AddResponse {
+        added,
+        retried,
+        ignored,
+        errors,
+    }))
 }
 
 async fn action(
@@ -737,6 +749,19 @@ mod tests {
         assert_eq!(jobs[0]["state"], "queued");
         let id = jobs[0]["id"].as_str().unwrap();
 
+        // O mesmo arquivo de novo, ainda esperando: ignorado, sem item novo.
+        let r: Value = http
+            .post(format!("{base}/api/jobs"))
+            .json(&serde_json::json!({ "paths": [a] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(r["added"].as_array().unwrap().len(), 0);
+        assert_eq!(r["ignored"][0]["id"], id);
+
         // Pausar item na fila não vale.
         let r = http
             .post(format!("{base}/api/jobs/{id}/pause"))
@@ -744,6 +769,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), 409);
+        let r: Value = http
+            .post(format!("{base}/api/jobs/{id}/cancel"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(r["state"], "cancelled");
+
+        // Mandar de novo o arquivo cancelado reaproveita o item (retry), sem duplicar.
+        let r: Value = http
+            .post(format!("{base}/api/jobs"))
+            .json(&serde_json::json!({ "paths": [a] }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(r["retried"][0]["id"], id);
+        assert_eq!(r["retried"][0]["state"], "queued");
         let r: Value = http
             .post(format!("{base}/api/jobs/{id}/cancel"))
             .send()

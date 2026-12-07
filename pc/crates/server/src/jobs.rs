@@ -229,6 +229,17 @@ pub enum QueueError {
     Invalid(&'static str),
 }
 
+/// O que [`Queue::enqueue`] fez com o arquivo.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Enqueued {
+    /// Item novo.
+    Added(Job),
+    /// O item falho ou cancelado do mesmo arquivo voltou para a fila.
+    Retried(Job),
+    /// Já estava esperando ou em andamento: nada mudou.
+    Ignored(Job),
+}
+
 /// Quando gravar uma mudança no disco.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Save {
@@ -460,6 +471,36 @@ impl Queue {
         self.save();
         self.wake.notify_one();
         Ok(job)
+    }
+
+    /// Põe um arquivo na fila sem duplicar (é o que a interface usa).
+    ///
+    /// O mesmo arquivo esperando ou em andamento: nada muda ([`Enqueued::Ignored`]). Falho ou
+    /// cancelado: volta pelo [`Queue::retry`] do mesmo item ([`Enqueued::Retried`]). Senão, ou se só
+    /// há um item concluído, entra um item novo ([`Enqueued::Added`]).
+    pub fn enqueue(&self, new: NewJob) -> Result<Enqueued, QueueError> {
+        let retry = {
+            let inner = self.inner.lock();
+            if let Some(j) = inner
+                .jobs
+                .iter()
+                .find(|j| j.path == new.path && !j.state.is_final())
+            {
+                return Ok(Enqueued::Ignored(j.clone()));
+            }
+            inner
+                .jobs
+                .iter()
+                .filter(|j| {
+                    j.path == new.path && matches!(j.state, JobState::Failed | JobState::Cancelled)
+                })
+                .max_by_key(|j| j.updated_at)
+                .map(|j| j.id.clone())
+        };
+        match retry {
+            Some(id) => self.retry(&id).map(Enqueued::Retried),
+            None => self.add(new).map(Enqueued::Added),
+        }
     }
 
     /// Informa quais Title IDs têm o jogo base instalado no console (varredura do instalado) e
@@ -855,6 +896,42 @@ mod tests {
         q.request(&a.id, UserRequest::Cancel).unwrap();
         q.add(new_job("a")).unwrap();
         assert_eq!(q.list().len(), 3);
+    }
+
+    #[test]
+    fn enqueue_never_duplicates() {
+        let q = Queue::in_memory();
+        let a = match q.enqueue(new_job("a")).unwrap() {
+            Enqueued::Added(j) => j,
+            other => panic!("{other:?}"),
+        };
+        // Esperando: ignorado.
+        assert!(matches!(q.enqueue(new_job("a")).unwrap(), Enqueued::Ignored(j) if j.id == a.id));
+        // Em andamento: ignorado.
+        q.update(&a.id, Save::Now, |j| j.state = JobState::Transferring);
+        assert!(matches!(q.enqueue(new_job("a")).unwrap(), Enqueued::Ignored(j) if j.id == a.id));
+        // Falhou: o mesmo item volta, sem item novo.
+        q.update(&a.id, Save::Now, |j| {
+            j.state = JobState::Failed;
+            j.error = Some("x".into());
+        });
+        match q.enqueue(new_job("a")).unwrap() {
+            Enqueued::Retried(j) => {
+                assert_eq!(j.id, a.id);
+                assert_eq!(j.state, JobState::Queued);
+                assert_eq!(j.error, None);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(q.list().len(), 1);
+        // Cancelado: idem.
+        q.request(&a.id, UserRequest::Cancel).unwrap();
+        assert!(matches!(q.enqueue(new_job("a")).unwrap(), Enqueued::Retried(j) if j.id == a.id));
+        assert_eq!(q.list().len(), 1);
+        // Concluído: entra um item novo.
+        q.update(&a.id, Save::Now, |j| j.state = JobState::Done);
+        assert!(matches!(q.enqueue(new_job("a")).unwrap(), Enqueued::Added(j) if j.id != a.id));
+        assert_eq!(q.list().len(), 2);
     }
 
     #[test]

@@ -3,64 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>PKG2PS4</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<header class="top">
+<aside class="side">
   <div class="brand"><img src="/icon.svg" alt=""><span>PKG2PS4</span></div>
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="biblioteca">Biblioteca <span class="count" id="count-biblioteca"></span></button>
-    <button role="tab" data-tab="fila">Fila <span class="count" id="count-fila"></span></button>
-    <button role="tab" data-tab="ps4">No PS4 <span class="count" id="count-ps4"></span></button>
-    <button role="tab" data-tab="config">Configurações</button>
+  <nav class="nav" aria-label="Seções">
+    <a href="#biblioteca" data-tab="biblioteca">Biblioteca <span class="count" id="count-biblioteca"></span></a>
+    <a href="#ps4" data-tab="ps4">No PS4 <span class="count" id="count-ps4"></span></a>
+    <a href="#config" data-tab="config">Configurações</a>
   </nav>
-  <div class="conn" id="conn" title="Ligação com o servidor"><span class="dot"></span><span class="txt">conectando…</span></div>
-</header>
+  <button class="now" id="now" hidden title="Ver o que está instalando"></button>
+  <div class="side-foot">
+    <div class="conn" id="conn" title="Ligação com o servidor"><span class="dot"></span><span class="txt">Conectando…</span></div>
+    <div class="ps4ip" id="side-ip"></div>
+  </div>
+</aside>
 
 <main>
-  <div class="offline-bar" id="offline" hidden>Sem ligação com o servidor. Reconectando… O que está na tela pode estar desatualizado.</div>
-  <div class="notice-bar" id="noip" hidden>Informe o IP do PS4 em <a href="#config">Configurações</a> para instalar e ver o que já está no console.</div>
+  <div class="bar-msg bad" id="offline" hidden>Sem ligação com o servidor. Reconectando…</div>
+  <div class="bar-msg warn" id="noip" hidden>Informe o IP do PS4 em <a href="#config">Configurações</a>.</div>
+
   <section id="tab-biblioteca" class="tab" hidden>
+    <header class="head">
+      <h1>Biblioteca</h1>
+      <span class="status" id="lib-status"></span>
+      <button class="btn" id="lib-pick" data-pick="files" hidden>Adicionar arquivos</button>
+      <button class="btn" id="lib-scan" title="Ler as pastas de novo">Atualizar</button>
+    </header>
     <div class="toolbar">
-      <input type="search" id="lib-search" placeholder="Buscar por nome, Title ID ou arquivo" autocomplete="off">
-      <div class="chips" id="lib-filter">
+      <input type="search" id="lib-search" placeholder="Buscar nome, Title ID ou arquivo" autocomplete="off">
+      <div class="chips" id="lib-filter" role="group" aria-label="Filtro">
         <button data-filter="all" class="on">Todos</button>
         <button data-filter="new">Não instalados</button>
         <button data-filter="update">Atualizações</button>
         <button data-filter="installed">Instalados</button>
+        <button data-filter="active">Instalando <span class="count" id="count-active"></span></button>
       </div>
-      <span class="status" id="lib-status"></span>
-      <button class="btn" id="lib-pick" data-pick="files" hidden>Adicionar arquivos…</button>
-      <button class="btn" id="lib-scan">Atualizar</button>
-    </div>
-    <div class="selbar" id="lib-selbar" hidden>
-      <span id="lib-seltext"></span>
-      <button class="btn primary" id="lib-send">Enviar para o PS4</button>
-      <button class="btn ghost" id="lib-clearsel">Limpar seleção</button>
+      <span class="spacer"></span>
+      <span class="caption" id="lib-alltext"></span>
+      <button class="btn primary" id="lib-all">Instalar tudo</button>
+      <button class="btn" id="queue-clear" hidden title="Tirar da lista os itens concluídos, falhos e cancelados">Limpar terminados</button>
     </div>
     <div id="lib-list" class="groups"></div>
   </section>
 
-  <section id="tab-fila" class="tab" hidden>
-    <div class="toolbar">
-      <span class="status" id="queue-status"></span>
-      <button class="btn" id="queue-clear">Limpar concluídos</button>
-    </div>
-    <div id="queue-list" class="groups"></div>
-  </section>
-
   <section id="tab-ps4" class="tab" hidden>
-    <div class="toolbar">
-      <input type="search" id="ps4-search" placeholder="Buscar por nome ou Title ID" autocomplete="off">
+    <header class="head">
+      <h1>No PS4</h1>
       <span class="status" id="ps4-status"></span>
-      <button class="btn" id="ps4-scan">Atualizar</button>
+      <button class="btn" id="ps4-scan" title="Ler o console de novo">Atualizar</button>
+    </header>
+    <div class="toolbar">
+      <input type="search" id="ps4-search" placeholder="Buscar nome ou Title ID" autocomplete="off">
     </div>
     <div id="ps4-list" class="groups"></div>
   </section>
 
   <section id="tab-config" class="tab" hidden>
+    <header class="head"><h1>Configurações</h1></header>
     <div class="panel">
       <h2>PS4</h2>
       <p class="hint">IP do console na sua rede. No PS4: Configurações › Rede › Ver status da conexão.</p>
@@ -73,8 +77,8 @@
     </div>
     <div class="panel">
       <h2>Acesso pela rede</h2>
-      <p class="hint">Abrir esta interface no celular ou em outro aparelho da sua rede. Não pede senha: quem estiver na mesma rede pode mexer na fila.</p>
-      <label class="switch"><input type="checkbox" id="cfg-remote"> Permitir acesso pela rede</label>
+      <p class="hint">Abrir esta página no celular ou em outro aparelho da rede. Sem senha: quem estiver na mesma rede pode mexer na fila.</p>
+      <label class="switch"><input type="checkbox" id="cfg-remote"><span class="track"></span> Permitir acesso pela rede</label>
       <p class="lanurl" id="cfg-lanurl" hidden></p>
     </div>
     <div class="panel">
@@ -83,8 +87,8 @@
       <ul class="paths" id="cfg-folders"></ul>
       <form class="addpath" id="cfg-folder-form">
         <input type="text" id="cfg-folder" placeholder="Caminho da pasta, ex.: E:\Jogos\PS4" autocomplete="off">
-        <button class="btn primary">Adicionar pasta</button>
-        <button type="button" class="btn" id="cfg-folder-pick" data-pick="folder" hidden>Escolher pasta…</button>
+        <button class="btn">Adicionar pasta</button>
+        <button type="button" class="btn" id="cfg-folder-pick" data-pick="folder" hidden>Escolher pasta</button>
       </form>
     </div>
     <div class="panel">
@@ -93,14 +97,14 @@
       <ul class="paths" id="cfg-files"></ul>
       <form class="addpath" id="cfg-file-form">
         <input type="text" id="cfg-file" placeholder="Caminho do arquivo .pkg" autocomplete="off">
-        <button class="btn primary">Adicionar arquivo</button>
-        <button type="button" class="btn" id="cfg-file-pick" data-pick="files" hidden>Escolher arquivos…</button>
+        <button class="btn">Adicionar arquivo</button>
+        <button type="button" class="btn" id="cfg-file-pick" data-pick="files" hidden>Escolher arquivos</button>
       </form>
     </div>
   </section>
 </main>
 
-<div class="toasts" id="toasts"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="/app.js"></script>
 </body>
 </html>
