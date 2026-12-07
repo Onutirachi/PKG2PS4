@@ -7,6 +7,7 @@
 //   POST /api/task/progress     {task_id} -> campos do progresso
 //   POST /api/task/pause|resume|stop|unregister  {task_id}
 //   POST /api/app/exists        {title_id} -> {"ok":true,"exists":bool,"size":N}
+//   POST /api/storage           {} -> {"ok":true,"internal":{"total":N,"free":N},"external":{...}|null}
 //   PUT  /api/icon/<content_id> corpo = PNG -> {"ok":true,"path":"..."}
 //   POST /api/shutdown          encerra o servidor
 // Erros: {"ok":false,"error":"texto","error_code":N} (error_code = código do sistema, sem sinal).
@@ -277,6 +278,42 @@ static void route_app_exists(request_t *r) {
   respond(r->fd, 200, out);
 }
 
+// statfs do FreeBSD 9 (syscall 396), que é o do PS4. Só os campos usados; o resto fica na folga.
+typedef struct {
+  uint32_t version;
+  uint32_t type;
+  uint64_t flags;
+  uint64_t bsize;
+  uint64_t iosize;
+  uint64_t blocks;
+  uint64_t bfree;
+  int64_t bavail;
+  uint8_t rest[512];  // f_files em diante (a struct inteira tem 472 bytes)
+} statfs9_t;
+
+// Escreve {"total":N,"free":N} em out, ou null se o volume não estiver montado.
+// Livre = o que um usuário comum pode gravar (f_bavail), como o sistema mostra.
+static void volume_json(const char *path, char *out, int cap) {
+  statfs9_t st;
+  memset(&st, 0, sizeof(st));
+  int rc = syscall(396, path, &st);
+  if (rc != 0 || st.bsize == 0 || st.blocks == 0) {
+    snprintf(out, cap, "null");
+    return;
+  }
+  uint64_t total = st.blocks * st.bsize;
+  uint64_t avail = st.bavail > 0 ? (uint64_t)st.bavail * st.bsize : 0;
+  snprintf(out, cap, "{\"total\":%lu,\"free\":%lu}", (unsigned long)total, (unsigned long)avail);
+}
+
+static void route_storage(request_t *r) {
+  char in[96], ex[96], out[256];
+  volume_json("/user", in, sizeof(in));
+  volume_json("/mnt/ext0", ex, sizeof(ex));
+  snprintf(out, sizeof(out), "{\"ok\":true,\"internal\":%s,\"external\":%s}", in, ex);
+  respond(r->fd, 200, out);
+}
+
 static int valid_content_id(const char *s) {
   int n = 0;
   for (; *s; s++, n++) {
@@ -357,6 +394,7 @@ enum {
   R_STOP,
   R_UNREGISTER,
   R_EXISTS,
+  R_STORAGE,
   R_SHUTDOWN
 };
 
@@ -368,6 +406,7 @@ static int post_route(const char *p) {
   if (strcmp(p, "/api/task/stop") == 0) return R_STOP;
   if (strcmp(p, "/api/task/unregister") == 0) return R_UNREGISTER;
   if (strcmp(p, "/api/app/exists") == 0) return R_EXISTS;
+  if (strcmp(p, "/api/storage") == 0) return R_STORAGE;
   if (strcmp(p, "/api/shutdown") == 0) return R_SHUTDOWN;
   return R_NONE;
 }
@@ -391,7 +430,7 @@ static void dispatch(request_t *r) {
   if (strcmp(r->method, "POST") != 0) REPLY_ERROR(r->fd, 405, "use POST", 0);
   int st = read_body(r);
   if (st != 0) REPLY_ERROR(r->fd, st, "corpo inválido", 0);
-  if (route != R_PROGRESS) LOG("server: POST %s %s", p, r->body);
+  if (route != R_PROGRESS && route != R_STORAGE) LOG("server: POST %s %s", p, r->body);
   switch (route) {
     case R_INSTALL: route_install(r); break;
     case R_PROGRESS: route_progress(r); break;
@@ -400,6 +439,7 @@ static void dispatch(request_t *r) {
     case R_STOP: route_task_op(r, TASK_STOP); break;
     case R_UNREGISTER: route_task_op(r, TASK_UNREGISTER); break;
     case R_EXISTS: route_app_exists(r); break;
+    case R_STORAGE: route_storage(r); break;
     case R_SHUTDOWN: route_shutdown(r); break;
   }
 }

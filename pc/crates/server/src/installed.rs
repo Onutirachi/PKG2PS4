@@ -15,6 +15,10 @@
 //! como os da biblioteca). Cada ícone do console guarda um carimbo com as versões dos itens que o
 //! usam: instalar um update (que pode trocar o ícone em `appmeta`) muda o carimbo e o ícone é baixado
 //! de novo. Para no meio se a fila começar um item; o que faltou fica para a próxima varredura.
+//!
+//! Espaço no console: depois de uma varredura que deu certo, pergunta ao payload (se algum estiver
+//! respondendo; não envia o payload só para isso) o total e o livre do interno e do externo. Sem
+//! resposta, fica o da última vez.
 
 use pkg2ps4_text::{Localized, Text, text};
 use std::collections::{BTreeMap, HashSet};
@@ -27,6 +31,7 @@ use std::time::Duration;
 
 use pkg2ps4_ps4::ftp::{FTP_PORT, FtpClient};
 use pkg2ps4_ps4::installed::{InstalledItem, InstalledKind, MetaCache, PkgMeta};
+use pkg2ps4_ps4::payload::{DiskSpace, PayloadClient};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, watch};
@@ -63,6 +68,8 @@ pub struct InstalledState {
     pub error: Option<Text>,
     /// Ícones já baixados, pelo caminho no console ([`InstalledItem::icon_path`]).
     pub icons: BTreeMap<String, IconRef>,
+    /// Espaço no console da última vez que o payload respondeu.
+    pub storage: Option<DiskSpace>,
 }
 
 impl InstalledState {
@@ -124,6 +131,8 @@ struct StateFile {
     items: Vec<InstalledItem>,
     #[serde(default)]
     icons: BTreeMap<String, IconRef>,
+    #[serde(default)]
+    storage: Option<DiskSpace>,
 }
 
 /// Estado do instalado, compartilhado entre a varredura, a API e os eventos.
@@ -151,6 +160,7 @@ impl Installed {
                     items: f.items,
                     scanned_at: f.scanned_at,
                     icons: f.icons,
+                    storage: f.storage,
                     ..InstalledState::default()
                 },
                 Err(e) => {
@@ -214,6 +224,7 @@ impl Installed {
                 scanned_at: s.scanned_at,
                 items: s.items.clone(),
                 icons: s.icons.clone(),
+                storage: s.storage,
             })
         };
         let result = data.map_err(std::io::Error::other).and_then(|data| {
@@ -244,6 +255,9 @@ pub trait InstalledSource: Send + Sync + 'static {
         paths: Vec<String>,
         keep_going: impl Fn() -> bool + Send,
     ) -> impl Future<Output = Vec<(String, Result<Vec<u8>, String>)>> + Send;
+
+    /// Espaço no console; `None` se não deu para saber agora.
+    fn space(&self) -> impl Future<Output = Option<DiskSpace>> + Send;
 }
 
 /// FTP do GoldHEN no console do IP das configurações (lido a cada varredura).
@@ -319,6 +333,18 @@ impl InstalledSource for FtpSource {
         }
         ftp.quit().await;
         out
+    }
+
+    async fn space(&self) -> Option<DiskSpace> {
+        let ip = self.settings.ps4_ip()?;
+        for (client, _) in PayloadClient::discover(ip).await {
+            // Payload anterior ao 0.3.0 não tem a rota: tenta o próximo, se houver.
+            match client.storage().await {
+                Ok(space) => return Some(space),
+                Err(e) => tracing::debug!("espaço no console ({}): {e}", client.base()),
+            }
+        }
+        None
     }
 }
 
@@ -431,6 +457,9 @@ pub async fn run_scanner<S: InstalledSource>(
             if ok {
                 queue.set_installed_bases(installed.state().base_title_ids());
                 update_icons(&installed, &queue, &source).await;
+                if let Some(space) = source.space().await {
+                    installed.update(|s| s.storage = Some(space));
+                }
                 installed.save();
                 due = Instant::now() + config.refresh_every;
             } else {
@@ -496,6 +525,7 @@ mod tests {
         fetched: Arc<Mutex<Vec<String>>>,
         /// Põe este item da fila para transferir depois do primeiro arquivo lido.
         start_after_first: Arc<Mutex<Option<QueuedJob>>>,
+        space: Arc<Mutex<Option<DiskSpace>>>,
     }
 
     impl InstalledSource for Fake {
@@ -528,6 +558,10 @@ mod tests {
             }
             out
         }
+
+        async fn space(&self) -> Option<DiskSpace> {
+            *self.space.lock()
+        }
     }
 
     impl Fake {
@@ -538,6 +572,7 @@ mod tests {
                 files: Arc::default(),
                 fetched: Arc::default(),
                 start_after_first: Arc::default(),
+                space: Arc::default(),
             }
         }
         fn count(&self) -> usize {
@@ -620,6 +655,28 @@ mod tests {
         // Pedido manual com a fila livre varre de novo, usando o cache.
         installed.request_scan();
         wait_for(|| fake.count() == 2).await;
+    }
+
+    #[tokio::test]
+    async fn space_is_read_after_scan_and_kept_when_payload_is_silent() {
+        use pkg2ps4_ps4::payload::Space;
+        let q = Arc::new(Queue::in_memory());
+        let installed = Arc::new(Installed::in_memory());
+        let fake = Fake::returning(vec![]);
+        let space = DiskSpace {
+            internal: Some(Space { total: 900, free: 300 }),
+            external: None,
+        };
+        *fake.space.lock() = Some(space);
+        spawn(&installed, &q, &fake, slow());
+        wait_for(|| installed.state().storage.is_some()).await;
+        assert_eq!(installed.state().storage, Some(space));
+        // Payload calado na próxima varredura: fica o último valor.
+        *fake.space.lock() = None;
+        let before = fake.count();
+        installed.request_scan();
+        wait_for(|| fake.count() > before && !installed.state().scanning).await;
+        assert_eq!(installed.state().storage, Some(space));
     }
 
     #[tokio::test]

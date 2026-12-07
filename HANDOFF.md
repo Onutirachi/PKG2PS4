@@ -3,9 +3,7 @@
 Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
-- [Ajustes de interface: Title ID, armazenamento e espaço](specs/20261207-1925-ajustes-interface/spec.md) — em andamento
-
-Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
+[specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
 
 ## Estado
@@ -13,15 +11,15 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030–T036, T040–T044, T050–T056, T058–T060.
+- Feito: T001, T002, T010–T014, T020–T025, T030–T036, T040–T044, T050–T056, T058–T060, T063.
 - **T060 feito** (spec, Decisões 2026-12-07 T060): critérios 1–6 aceitos com o console. Há um HD
   externo (HD de notebook numa case USB) formatado como armazenamento estendido (`/mnt/ext0`), com o
   SotC (jogo + patch 1.01) instalado nele. Esse HD caiu uma vez, quando o `serve` foi reiniciado na pausa
   natural do PS4 em 41,9%. Sem interrupção ele aguentou; o reinício no interno não derrubou nada.
   Observação para depois da v1: item que falhou por "tarefa sumiu" responde 404 ao token velho se o
   console retomar a tarefa (ex.: HD religado).
-- Payload 0.2.2 no console (12850): 1 thread de escuta + 4 de trabalho, rotas exatas (`/health`, `/api/install`,
-  `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
+- Payload 0.3.0 no console (12850): 1 thread de escuta + 4 de trabalho, rotas exatas (`/health`, `/api/install`,
+  `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `/api/storage`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
 - PC: `ps4::payload`, `ps4::errors`, `ps4::console`, `ps4::discovery`, `ps4::ftp`, `ps4::installed`, `server::files`,
   `server::jobs`, `server::worker`, `server::installed`, `server::library`, `server::compare`, `server::settings`, `server::discovery`, `server::dialog`, `server::api`, `server::ui` (página em `pc/crates/server/ui/`). CLI: `inspect`,
@@ -36,6 +34,10 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   "console na rede" pela 12850 (RST), nunca pela 9090 (research §13).
 
 ## Próximo passo
+- **T063 feito** (spec, Decisões 2026-12-07 T063): Title ID em todo pacote (rosa = outra
+  edição), nome do jogo maior em 700, selos "Armazen. Interno/Externo" coloridos, espaço do console no
+  pé do menu lateral (no celular, faixa recolhível embaixo dos três botões) (payload 0.3.0, já enviado ao console). O `serve` aberto agora é o de `target/t054`
+  (`serve --ip 192.168.0.200`). Aprovado pelo usuário na tela.
 - **T031 feito** (spec, Decisões 2026-12-07 T031): `ps4::console::ensure_payload_on` com `Ports`
   escolhidas; testes de ponta a ponta com BinLoader e payload simulados.
 - **T034 validado no console** (spec, Decisões 2026-12-07 T034): PKG dividido vai como **um arquivo

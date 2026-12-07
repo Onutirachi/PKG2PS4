@@ -7,6 +7,7 @@
 @font-face { font-family: "Plex Sans"; src: url("/fonts/plex-sans-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Plex Sans"; src: url("/fonts/plex-sans-600.woff2") format("woff2"); font-weight: 600 700; font-display: swap; }
 @font-face { font-family: "Plex Condensed"; src: url("/fonts/plex-condensed-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Plex Condensed"; src: url("/fonts/plex-condensed-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 @font-face { font-family: "Plex Mono"; src: url("/fonts/plex-mono-500.woff2") format("woff2"); font-weight: 400 600; font-display: swap; }
 
 :root {
@@ -36,6 +37,10 @@
   --kind-dlc: #6cc4b0;
   --kind-other: #a3a19a;
   --tag-size: #e2d48a;      /* tamanho do arquivo: amarelo claro, 12:1; não confundir com --warn */
+  --tag-tid: #a3a19a;       /* Title ID do pacote, mesma edição do grupo: neutro */
+  --tag-tid-other: #f08fc0; /* Title ID de outra edição: rosa, 7:1; salta do resto */
+  --store-int: #7cb8ff;     /* armazenamento interno: azul, 8:1 */
+  --store-ext: #f2a65e;     /* armazenamento externo: laranja, 8:1 */
 
   --font-sans: "Plex Sans", "Segoe UI", system-ui, sans-serif;
   --font-cond: "Plex Condensed", "Arial Narrow", "Plex Sans", sans-serif;
@@ -46,6 +51,7 @@
   --fs-body: 14px/20px;
   --fs-item: 16px/22px;
   --fs-game: 20px/24px;
+  --fs-title: 23px/28px;    /* nome do jogo no bloco (um pouco maior que --fs-game, em 700) */
   --fs-page: 28px/32px;
   --fs-pct: 24px/28px;
 
@@ -209,7 +215,7 @@ input[type="search"]:focus-visible, .addpath input:focus-visible, select.select:
 .cover .initials { font: 600 var(--fs-page) var(--font-cond); color: var(--text-3); }
 
 .game-head { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; min-height: 32px; }
-.game-head h3 { margin: 0; font: 600 var(--fs-game) var(--font-cond); }
+.game-head h3 { margin: 0; font: 700 var(--fs-title) var(--font-cond); letter-spacing: .005em; }
 .game-head .spacer { flex: 1; }
 /* Linha de etiqueta: Title ID · versão no PS4 · pacotes. */
 .label { margin: 2px 0 var(--sp-2); color: var(--text-3); font: 500 var(--fs-label) var(--font-mono); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
@@ -225,6 +231,26 @@ input[type="search"]:focus-visible, .addpath input:focus-visible, select.select:
 .kind { text-transform: uppercase; }
 .tag { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .tag.size { color: var(--tag-size); }
+.tag.tid { color: var(--tag-tid); }
+.tag.tid.other { color: var(--tag-tid-other); font-weight: 600; }
+.tag.store.int { color: var(--store-int); }
+.tag.store.ext { color: var(--store-ext); }
+
+/* Espaço no console, como o Windows mostra as unidades: ícone à esquerda; nome, barra e "X livres de
+   Y" empilhados. Interno em cima. Fica no menu lateral; em tela estreita, no alto da aba No PS4. */
+.storage { display: flex; flex-direction: column; gap: var(--sp-4); }
+.storage .vol { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.storage .vol > .ic { flex: none; width: 24px; height: 24px; margin-top: 2px; color: var(--text-2); }
+.storage .vol-body { flex: 1; min-width: 0; }
+.storage .vol-name { color: var(--text); font: 600 var(--fs-label) var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.storage .prog { height: 6px; margin: var(--sp-1) 0; border-radius: 2px; }
+.storage .prog > i { border-radius: 2px; }
+.storage .prog.full > i { background: var(--bad); }
+.storage .n { color: var(--text-2); font: var(--fs-label) var(--font-sans); font-variant-numeric: tabular-nums; }
+.storage-box { margin-top: auto; padding: 0 var(--sp-2); }
+.storage-box:not([hidden]) + .side-foot { margin-top: 0; }
+/* O botão de recolher só existe na tela estreita. */
+.storage-toggle { display: none; }
 .tag.lic { text-transform: uppercase; }
 .tag[title] { cursor: help; }
 .kind.base { color: var(--kind-base); }
@@ -433,6 +459,22 @@ body.has-now .toasts { bottom: calc(var(--now-h) + var(--sp-4)); }
   .nav a .count { margin-left: 0; }
   .side-foot { grid-column: 2; grid-row: 1; margin: 0; padding: 0; }
   .ps4ip { display: none; }
+  /* Espaço: terceira linha da faixa do topo, embaixo dos três botões; recolhido = uma linha com o livre
+     de cada armazenamento; aberto = os dois lado a lado (um embaixo do outro se não couber). */
+  .storage-box { grid-column: 1 / -1; grid-row: 3; margin: 0; padding: 0; }
+  .storage-toggle {
+    display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 44px; padding: 0 var(--sp-2);
+    border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-2);
+    font: var(--fs-label) var(--font-sans); font-variant-numeric: tabular-nums; text-align: left; cursor: pointer;
+  }
+  .storage-toggle:hover { background: var(--surface-2); color: var(--text); }
+  .storage-toggle .lbl { color: var(--text); font-weight: 600; }
+  .storage-toggle .sum { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .storage-toggle .chev { transition: transform var(--duration-quick); }
+  .storage-box.open .storage-toggle .chev { transform: rotate(180deg); }
+  .side-storage { display: none; }
+  .storage-box.open .side-storage { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+  .side-storage .vol { flex: 1 1 200px; }
   main { margin-left: 0; padding: var(--sp-5) var(--sp-3) 96px; }
   .head h1 { font-size: 24px; line-height: 28px; }
   .game { gap: var(--sp-3); padding: var(--sp-4) 0; }

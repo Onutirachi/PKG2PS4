@@ -293,6 +293,14 @@ function fileLine(role, title, version, tags = []) {
       .map((x) => `<span class="tag${x.cls ? ` ${x.cls}` : ''}"${x.title ? ` title="${esc(x.title)}"` : ''}>${esc(x.text)}</span>`).join('')
     + '</div>';
 }
+// Title ID de cada pacote. De outra edição (o grupo é de outro código): outra cor, para se ver de longe.
+const tidTag = (tid, group) => (!tid ? null : tid === group || !group
+  ? { text: tid, cls: 'tid' }
+  : { text: tid, cls: 'tid other', title: t('row.otherEdition', { tid, host: group }) });
+// Onde o item está no console: interno e externo em cores próprias.
+const storageTag = (storage) => (storage === 'external'
+  ? { text: t('ps4.external'), cls: 'store ext' }
+  : { text: t('ps4.internal'), cls: 'store int' });
 const fwTag = (fw) => (fw ? { text: `FW ${fw}`, title: t('row.fw') } : null);
 const sizeTag = (n) => ({ text: fmtSize(n), cls: 'size' });
 // DLC só licença: o PKG diz pelo tipo de conteúdo (0x1C, "AL"), não por adivinhação.
@@ -366,8 +374,8 @@ function jobActionsHtml(j) {
 }
 
 function libRow(it, job) {
-  const tags = [licTag(it), fwTag(it.required_firmware), it.parts > 1 ? count('row.parts', it.parts) : '',
-    UI.hosts.has(it.path) ? t('row.madeFor', { tid: it.title_id }) : '', sizeTag(it.size)];
+  const tags = [tidTag(it.title_id, UI.hosts.get(it.path) || it.title_id), licTag(it), fwTag(it.required_firmware),
+    it.parts > 1 ? count('row.parts', it.parts) : '', sizeTag(it.size)];
   let state;
   let actions;
   let detail = '';
@@ -675,7 +683,7 @@ function renderInstalled() {
       const sub = tx(it.error) || it.content_id || it.pkg_path;
       // Só licença: vem do índice de licenças do console (`/user/license/…idx#RÓTULO`), sem tamanho.
       const lic = it.pkg_path.startsWith('/user/license/');
-      const tags = [t(it.storage === 'external' ? 'ps4.external' : 'ps4.internal'), lic ? licTag({ license: true }) : sizeTag(it.size)];
+      const tags = [tidTag(it.title_id, g.tid), storageTag(it.storage), lic ? licTag({ license: true }) : sizeTag(it.size)];
       const name = it.title || libTitle.get(it.content_id) || it.dlc_label || 'DLC';
       return `<li class="row bare${it.error ? ' err' : ''}" title="${esc(it.pkg_path)}">
         <div class="name">${fileLine(role, name, it.version, tags)}
@@ -684,6 +692,36 @@ function renderInstalled() {
     }).join('')}</ul></div>
   </article>`;
   }).join('');
+}
+
+// Espaço no console (lido pelo payload; sem ele, fica o da última leitura). Como o Windows mostra
+// as unidades: ícone, nome, barra e "X livres de Y" embaixo, interno em cima. No pé do menu lateral;
+// em tela estreita (o menu vira faixa no topo) fica embaixo dos três botões, recolhido numa linha com o
+// livre de cada um; tocar abre (e a escolha fica guardada no navegador).
+function renderStorage(st) {
+  const vols = [['int', st?.internal], ['ext', st?.external]].filter(([, v]) => v && v.total);
+  const html = vols.map(([k, v]) => {
+    const used = Math.max(0, Math.min(100, 100 - (v.free / v.total) * 100));
+    return `<div class="vol ${k}">
+      <svg class="ic" aria-hidden="true"><use href="#${k === 'ext' ? 'i-drive-ext' : 'i-drive'}"/></svg>
+      <div class="vol-body">
+        <div class="vol-name">${esc(t(k === 'ext' ? 'ps4.external' : 'ps4.internal'))}</div>
+        <div class="prog${used >= 90 ? ' full' : ''}" role="img" aria-label="${esc(t('ps4.used', { pct: fmtPct(used) }))}"><i style="width:${used}%"></i></div>
+        <div class="n">${esc(t('ps4.free', { free: fmtSize(v.free), total: fmtSize(v.total) }))}</div>
+      </div>
+    </div>`;
+  }).join('');
+  $('storage-box').hidden = !vols.length;
+  const el = $('side-storage');
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  $('storage-sum').textContent = t('storage.sum', { free: vols.map(([, v]) => fmtSize(v.free)).join(' · ') });
+}
+
+const STORAGE_OPEN_KEY = 'pkg2ps4.storageOpen';
+function setStorageOpen(open, remember) {
+  $('storage-box').classList.toggle('open', open);
+  $('storage-toggle').setAttribute('aria-expanded', String(open));
+  if (remember) try { localStorage.setItem(STORAGE_OPEN_KEY, open ? '1' : ''); } catch { /* sem localStorage */ }
 }
 
 // ---------- Configurações ----------
@@ -881,6 +919,7 @@ function renderCounts() {
   $('demo').hidden = !DEMO.on;
   $('count-library').textContent = S.library.items.filter((it) => !it.error).length || '';
   $('count-ps4').textContent = S.installed.items.length || '';
+  renderStorage(S.installed.storage);
   $('side-ip').textContent = S.settings.ps4_ip ? t('side.ip', { ip: S.settings.ps4_ip }) : t('side.noip');
 }
 
@@ -1193,6 +1232,8 @@ function bind() {
 
   $('lib-search').addEventListener('input', (e) => { UI.libSearch = e.target.value; renderLibrary(); });
   $('ps4-search').addEventListener('input', (e) => { UI.ps4Search = e.target.value; renderInstalled(); });
+  try { setStorageOpen(localStorage.getItem(STORAGE_OPEN_KEY) === '1', false); } catch { /* sem localStorage */ }
+  $('storage-toggle').addEventListener('click', () => setStorageOpen(!$('storage-box').classList.contains('open'), true));
   $('lib-filter').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-filter]');
     if (!b) return;

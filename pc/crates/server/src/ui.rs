@@ -14,7 +14,7 @@ const I18N: &str = include_str!("../ui/i18n.js");
 const ICON: &str = include_str!("../ui/icon.svg");
 
 /// Fontes IBM Plex (OFL, `ui/fonts/OFL.txt`), só o subconjunto latino: a página funciona sem internet.
-const FONTS: [(&str, &[u8]); 4] = [
+const FONTS: [(&str, &[u8]); 5] = [
     (
         "plex-sans-400.woff2",
         include_bytes!("../ui/fonts/plex-sans-400.woff2"),
@@ -26,6 +26,10 @@ const FONTS: [(&str, &[u8]); 4] = [
     (
         "plex-condensed-600.woff2",
         include_bytes!("../ui/fonts/plex-condensed-600.woff2"),
+    ),
+    (
+        "plex-condensed-700.woff2",
+        include_bytes!("../ui/fonts/plex-condensed-700.woff2"),
     ),
     (
         "plex-mono-500.woff2",

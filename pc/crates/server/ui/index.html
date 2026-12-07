@@ -26,6 +26,10 @@
   <!-- menu lateral: biblioteca (pacotes empilhados), PS4 (controle), configurações (controles deslizantes) -->
   <symbol id="i-library" viewBox="0 0 24 24"><path d="M3.5 8L12 3.5 20.5 8 12 12.5zM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5"/></symbol>
   <symbol id="i-console" viewBox="0 0 24 24"><path d="M7 7.5h10a4 4 0 0 1 4 4v4.5a2.5 2.5 0 0 1-4.6 1.4L15 15.5H9l-1.4 1.9A2.5 2.5 0 0 1 3 16v-4.5a4 4 0 0 1 4-4zM8 10v4M6 12h4M15.5 11.5h.5M17.5 13.5h.5"/></symbol>
+  <!-- armazenamento: disco interno (gaveta com luz) e externo (caixa com cabo USB) -->
+  <symbol id="i-drive" viewBox="0 0 24 24"><path d="M3.5 13.5L6 5.5h12l2.5 8v5h-17zM3.5 13.5h17M16 16h1"/></symbol>
+  <symbol id="i-drive-ext" viewBox="0 0 24 24"><path d="M6.5 9.5h11v11h-11zM6.5 16.5h11M14 18.5h1M10 9.5v-3h4v3M11 3.5v3M13 3.5v3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6.5 9.5l5.5 5.5 5.5-5.5"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M3.5 7h9M16.5 7h4M14.5 4.5v5M3.5 17h4M11.5 17h9M9.5 14.5v5"/></symbol>
 </svg>
 
@@ -46,6 +50,17 @@
     <a href="#ps4" data-tab="ps4"><svg class="ic" aria-hidden="true"><use href="#i-console"/></svg><span data-i18n="nav.ps4">No PS4</span> <span class="count" id="count-ps4"></span></a>
     <a href="#settings" data-tab="settings"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg><span data-i18n="nav.settings">Configurações</span></a>
   </nav>
+  <!-- Espaço no console. No computador, sempre aberto no pé do menu; no celular, faixa recolhível
+       embaixo dos três botões (aparece em qualquer aba). -->
+  <div class="storage-box" id="storage-box" hidden>
+    <button type="button" class="storage-toggle" id="storage-toggle" aria-expanded="false" aria-controls="side-storage">
+      <svg class="ic" aria-hidden="true"><use href="#i-drive"/></svg>
+      <span class="lbl" data-i18n="storage.title">Armazenamento</span>
+      <span class="sum" id="storage-sum"></span>
+      <svg class="ic chev" aria-hidden="true"><use href="#i-chevron"/></svg>
+    </button>
+    <div class="storage side-storage" id="side-storage"></div>
+  </div>
   <div class="side-foot">
     <div class="conn" id="conn" title="Ligação com o servidor" data-i18n-attr="title:conn.title"><span class="dot"></span><span class="txt">Conectando…</span></div>
     <div class="ps4ip" id="side-ip"></div>

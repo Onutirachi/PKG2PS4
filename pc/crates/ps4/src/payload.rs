@@ -88,6 +88,21 @@ pub struct Health {
     pub fw: Option<String>,
 }
 
+/// Espaço de um armazenamento do console, em bytes (livre = o que dá para gravar).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Space {
+    pub total: u64,
+    pub free: u64,
+}
+
+/// Resposta de `POST /api/storage` (payload 0.3.0 em diante). `None` = não montado (externo
+/// desligado ou ausente).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiskSpace {
+    pub internal: Option<Space>,
+    pub external: Option<Space>,
+}
+
 /// Pedido de instalação.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct InstallRequest {
@@ -251,6 +266,11 @@ impl PayloadClient {
             )
             .await?;
         Ok((out.exists, out.size))
+    }
+
+    /// Espaço total e livre do armazenamento interno e do externo.
+    pub async fn storage(&self) -> Result<DiskSpace, Error> {
+        self.post("/api/storage", &serde_json::json!({})).await
     }
 
     /// Envia o ícone (PNG) para o console. Devolve o caminho dele lá.
