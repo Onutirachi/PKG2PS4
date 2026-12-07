@@ -15,6 +15,7 @@ const UI = {
   libSearch: '',
   ps4Search: '',
   sending: false,
+  busy: new Set(), // ids da fila com uma ação a caminho do servidor
 };
 
 const $ = (id) => document.getElementById(id);
@@ -78,6 +79,20 @@ const STATE_LABEL = {
   cancelled: 'cancelado',
 };
 const ACTIVE = new Set(['preparing', 'sending', 'transferring', 'installing']);
+const REQUEST_LABEL = { pause: 'pausando…', resume: 'retomando…', cancel: 'cancelando…' };
+
+// Ações de cada estado: [ação, texto]. "Cancelar" de quem já está no console pede confirmação.
+const JOB_ACTIONS = {
+  queued: [['remove', 'Tirar']],
+  preparing: [['cancel', 'Cancelar']],
+  sending: [['cancel', 'Cancelar']],
+  transferring: [['pause', 'Pausar'], ['cancel', 'Cancelar']],
+  installing: [],
+  paused: [['resume', 'Retomar'], ['cancel', 'Cancelar']],
+  failed: [['retry', 'Tentar de novo'], ['remove', 'Tirar']],
+  cancelled: [['retry', 'Tentar de novo'], ['remove', 'Tirar']],
+  done: [['remove', 'Tirar']],
+};
 
 function badgeHtml(st) {
   if (!st || !st.badge) return '';
@@ -308,8 +323,16 @@ function jobRow(j) {
   if (j.state === 'transferring' && j.progress?.speed) bits.push(`${fmtSize(j.progress.speed)}/s`);
   if (j.state === 'transferring' && j.progress?.rest_sec) bits.push(`falta ${fmtRest(j.progress.rest_sec)}`);
   const sub = [role === 'dlc' ? fmtVersion(j.version) : '', fmtSize(j.size), baseName(j.path)].filter(Boolean).join(' · ');
-  const step = (ACTIVE.has(j.state) || j.state === 'queued') && j.step !== STATE_LABEL[j.state] ? j.step : '';
+  const step = (ACTIVE.has(j.state) || j.state === 'queued' || j.request) && j.step !== STATE_LABEL[j.state] ? j.step : '';
   const detail = j.error || step || '';
+  let actions;
+  if (j.request) {
+    actions = `<span class="pending">${esc(REQUEST_LABEL[j.request] || 'aguardando…')}</span>`;
+  } else {
+    const busy = UI.busy.has(j.id);
+    actions = (JOB_ACTIONS[j.state] || []).map(([act, label]) =>
+      `<button class="btn small${act === 'retry' ? ' primary' : ' ghost'}" data-job="${esc(j.id)}" data-act="${act}" ${busy ? 'disabled' : ''}>${label}</button>`).join('');
+  }
   return `<li class="row job" title="${esc(j.path)}">
     <div class="name"><span class="kind ${role}">${esc(ROLE_LABEL[role])}</span><b>${esc(name)}</b>
       ${j.base_missing ? '<span class="badge base_missing">Jogo base ausente</span>' : ''}
@@ -317,6 +340,7 @@ function jobRow(j) {
       ${detail ? `<div class="sub" ${j.error ? 'style="color:var(--red)"' : ''}>${esc(detail)}</div>` : ''}</div>
     <div><div class="jobstate ${cls}">${esc(bits.join(' · '))}</div>
       <div class="bar ${cls}"><i style="width:${pct}%"></i></div></div>
+    <div class="actions">${actions}</div>
   </li>`;
 }
 
@@ -480,9 +504,42 @@ function setConn(cls, txt) {
   c.querySelector('.txt').textContent = txt;
 }
 
+// ---------- ações da fila ----------
+
+async function jobAction(id, act) {
+  const j = S.jobs.find((x) => x.id === id);
+  if (!j || UI.busy.has(id)) return;
+  if (act === 'cancel' && j.task_id != null
+      && !confirm(`Cancelar a instalação de "${j.title}"?\nA tarefa sai do console e o que já foi transferido se perde.`)) {
+    return;
+  }
+  UI.busy.add(id);
+  draw();
+  try {
+    if (act === 'remove') await api('DELETE', `/api/jobs/${encodeURIComponent(id)}`);
+    else await api('POST', `/api/jobs/${encodeURIComponent(id)}/${act}`);
+    // O novo estado chega pelo SSE.
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    UI.busy.delete(id);
+    draw();
+  }
+}
+
 function onEvent(ev) {
   switch (ev.type) {
+    case 'ping':
+      return;
     case 'snapshot':
+      // Executável novo (interface diferente): recarrega para pegar a página nova.
+      if (CONN.ui && ev.ui && ev.ui !== CONN.ui) {
+        location.reload();
+        return;
+      }
+      CONN.ui = ev.ui;
+      CONN.retry = 0;
+      setLive(true);
       S.jobs = ev.jobs;
       S.installed = ev.installed;
       S.library = ev.library;
@@ -518,14 +575,55 @@ function onEvent(ev) {
   draw();
 }
 
+// Ligação com o servidor. A reconexão é nossa (não a do navegador): ele desiste de vez em alguns
+// casos e não percebe uma conexão morta em silêncio (PC voltou do repouso). O servidor manda `ping`
+// a cada 15 s; sem nada por 40 s, a conexão é dada como perdida. Cada conexão nova começa com um
+// `snapshot`, que substitui tudo o que a página sabia.
+const CONN = { es: null, last: 0, retry: 0, timer: null, ui: null, live: false };
+const SILENT_LIMIT = 40000;
+const RETRY_DELAYS = [1000, 2000, 3000, 5000, 10000];
+
+function setLive(live) {
+  CONN.live = live;
+  document.body.classList.toggle('offline', !live);
+  $('offline').hidden = live;
+  if (live) setConn('ok', 'conectado');
+}
+
 function connect() {
+  clearTimeout(CONN.timer);
+  CONN.timer = null;
+  CONN.es?.close();
   const es = new EventSource('/api/events');
-  es.onopen = () => setConn('ok', 'conectado');
+  CONN.es = es;
+  CONN.last = Date.now();
+  if (!CONN.live) setConn('', CONN.retry ? 'reconectando…' : 'conectando…');
   es.onmessage = (m) => {
+    if (CONN.es !== es) return;
+    CONN.last = Date.now();
     try { onEvent(JSON.parse(m.data)); } catch (e) { console.error(e); }
   };
-  // O navegador reconecta sozinho; a conexão nova começa com outro `snapshot`.
-  es.onerror = () => setConn('down', 'sem ligação com o servidor; tentando de novo…');
+  es.onerror = () => {
+    if (CONN.es === es) lost();
+  };
+}
+
+function lost() {
+  CONN.es?.close();
+  CONN.es = null;
+  setLive(false);
+  const delay = RETRY_DELAYS[Math.min(CONN.retry, RETRY_DELAYS.length - 1)];
+  CONN.retry++;
+  setConn('down', 'sem ligação com o servidor; reconectando…');
+  clearTimeout(CONN.timer);
+  CONN.timer = setTimeout(connect, delay);
+}
+
+// Voltou a rede ou a aba ficou visível: tenta já, sem esperar o próximo intervalo.
+function reconnectNow() {
+  if (CONN.live && Date.now() - CONN.last < SILENT_LIMIT) return;
+  CONN.retry = Math.min(CONN.retry, 1);
+  connect();
 }
 
 // ---------- ações ----------
@@ -597,8 +695,22 @@ function bind() {
     } catch (err) { toast(err.message, true); }
   });
 
+  $('queue-list').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (b && CONN.live) jobAction(b.dataset.job, b.dataset.act);
+  });
+
   // "há N min" envelhece sozinho.
   setInterval(draw, 30000);
+
+  // Conexão calada demais: perdida.
+  setInterval(() => {
+    if (CONN.es && Date.now() - CONN.last > SILENT_LIMIT) lost();
+  }, 5000);
+  window.addEventListener('online', reconnectNow);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') reconnectNow();
+  });
 }
 
 bind();

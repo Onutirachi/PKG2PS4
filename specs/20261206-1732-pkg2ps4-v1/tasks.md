@@ -63,7 +63,11 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       (`pc/crates/server/ui/` + `server::ui`; ícones do instalado baixados pela varredura em
       `installed-icons/`, rota `/api/installed/icons/`. Conferido com a biblioteca real × console por
       prints do Edge headless; a Fila com um IP falso.)
-- [ ] T051 Fila com progresso ao vivo (SSE), ações por item, reconexão automática do SSE.
+- [x] T051 Fila com progresso ao vivo (SSE), ações por item, reconexão automática do SSE.
+      (Botões por estado; `Queue::retry` + `POST /api/jobs/{id}/retry`; SSE com `ping` a cada 15 s e `ui`
+      no `snapshot`; reconexão própria da página. Conferido com servidor de teste e Edge headless por CDP:
+      cair → "reconectando", voltar → reconecta e recarrega se a interface mudou; cliques reais em Tentar
+      de novo e Tirar. Falta o uso com o console de verdade, no T060.)
 - [ ] T052 Configurações: IP do PS4, pastas, testar conexão, acesso pela rede com PIN.
 - [ ] T053 Diálogo nativo "adicionar arquivos" (só no próprio PC).
 

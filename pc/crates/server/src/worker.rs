@@ -847,6 +847,18 @@ mod tests {
         assert_eq!(j.error_code, Some(0x8099_0085));
         assert!(j.error.unwrap().contains("espaço"));
         assert!(s.console.0.lock().ops.contains(&(task, TaskOp::Unregister)));
+
+        // Tentar de novo: nova tarefa no console, com outra URL.
+        let retried = s.queue.retry(&job.id).unwrap();
+        w.tick().await;
+        let j = s.state(&job.id);
+        assert_eq!(j.state, JobState::Transferring);
+        assert_ne!(j.task_id, Some(task));
+        let st = s.console.0.lock();
+        assert_eq!(st.installs.len(), 2);
+        let served = s.files.get(&retried.file_token).expect("URL nova servida");
+        assert!(st.installs[1].url.ends_with(&served.url_path()));
+        assert!(s.files.get(&job.file_token).is_none());
     }
 
     #[tokio::test]

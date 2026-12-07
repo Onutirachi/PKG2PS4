@@ -11,7 +11,7 @@ Atualizado: 2026-12-07 (-03:00)
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050.
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050, T051.
 - Payload 0.2.1 no console (12850): 4 threads, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
@@ -28,14 +28,17 @@ Atualizado: 2026-12-07 (-03:00)
   "console na rede" pela 12850 (RST), nunca pela 9090 (research §13).
 
 ## Próximo passo
-- T050 feito: interface em `http://127.0.0.1:12870/` (`pkg2ps4 serve --ip …`), abas Biblioteca / Fila /
-  No PS4 / Configurações, blocos por Title ID, selos do evento `badges`, enviar selecionados para a fila,
-  pastas e avulsos em Configurações (digitando o caminho). Ícones do instalado baixados pela varredura do
-  console (`installed-icons/`). Spec, Decisões 2026-12-07 (T050).
-- **Próximo: T051** (Fila: ações por item — pausar, retomar, cancelar, tirar, tentar de novo —, reordenar
-  pelo evento `order` já funciona; reconexão do SSE hoje é a do navegador, mostrar "reconectando" e
-  revalidar). Depois T052 (IP, testar conexão, PIN) e T053 (diálogo nativo).
-- Ainda não validado com você na tela real: abrir a interface e enviar algo de verdade fica para o T051/T060.
+- T051 feito: Fila com botões por estado (Pausar, Retomar, Cancelar com confirmação, Tirar, Tentar de novo),
+  `POST /api/jobs/{id}/retry` (`Queue::retry`: zera o item, token de URL novo, volta ao grupo do Title ID
+  ou ao fim). SSE com `ping` a cada 15 s e `ui` (hash da interface) no `snapshot`; a página reconecta
+  sozinha (1–10 s, 40 s sem nada = perdida), mostra a faixa "Sem ligação…" e recarrega se o executável
+  mudou. Spec, Decisões 2026-12-07 (T051).
+- **Próximo: T052** (Configurações: IP do PS4 salvo — hoje vem de `serve --ip` —, testar conexão: payload,
+  BinLoader, FTP; acesso pela rede com PIN). Depois T053 (diálogo nativo "adicionar arquivos").
+- Ainda não validado com você na tela real: abrir a interface e enviar algo de verdade (fica para o T060,
+  ou antes se quiser).
+- Testes da interface sem janela: Edge headless com `--remote-debugging-port` e um script Node pelo CDP
+  (avaliar `S`/`CONN`, clicar, tirar print); usar `--user-data-dir` próprio e matar só esses processos.
 - Prints headless: `msedge --headless --timeout=5000 --screenshot=… URL` (o `--virtual-time-budget` trava,
   porque o SSE nunca termina).
 - T040 feito: `server::library` (pastas recursivas + avulsos, cache por caminho/tamanho/data de cada parte,

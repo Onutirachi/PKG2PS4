@@ -4,7 +4,8 @@
 //! eventos (conexão lenta), recebe outro `snapshot`. Assim, atualizar, fechar ou reabrir a página nunca
 //! perde o progresso.
 //!
-//! Eventos: `snapshot` (fila, instalado, biblioteca e selos), `job`, `removed`, `order`, `installed`,
+//! Eventos: `snapshot` (fila, instalado, biblioteca, selos e `ui`, o carimbo da interface), `ping`
+//! (a cada 15 s sem outro evento), `job`, `removed`, `order`, `installed`,
 //! `library` e `badges`. O evento `badges` (selo de cada item da biblioteca, T043) vem só quando algum
 //! selo mudou, logo depois do evento que causou a mudança.
 //! No evento `library` o campo `items` só vem quando a lista mudou desde o último evento daquela
@@ -195,6 +196,7 @@ async fn action(
         "pause" => UserRequest::Pause,
         "resume" => UserRequest::Resume,
         "cancel" => UserRequest::Cancel,
+        "retry" => return Ok(Json(q.retry(&id)?)),
         _ => return Err(ApiError(StatusCode::NOT_FOUND, "ação desconhecida".into())),
     };
     Ok(Json(q.request(&id, req)?))
@@ -318,6 +320,7 @@ fn snapshot_event(
 ) -> SseEvent {
     json_event(&serde_json::json!({
         "type": "snapshot",
+        "ui": crate::ui::build_id(),
         "jobs": jobs,
         "installed": installed,
         "library": library,
@@ -418,6 +421,10 @@ impl EventStream {
     }
 }
 
+/// Sem nenhum evento nesse tempo, a conexão manda um `ping`: a página que fica muito tempo sem
+/// receber nada sabe que a ligação morreu (ex.: PC voltou do repouso) e reconecta.
+const PING_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Lista completa (fila, instalado e biblioteca) e depois as mudanças, para sempre. Abrir a página
 /// também atualiza a biblioteca, se a última varredura não for recente.
 async fn events(
@@ -442,7 +449,11 @@ async fn events(
         let ev = st.next().await?;
         Some((Ok(ev), st))
     });
-    Sse::new(stream).keep_alive(KeepAlive::default())
+    Sse::new(stream).keep_alive(
+        KeepAlive::new()
+            .interval(PING_EVERY)
+            .event(json_event(&serde_json::json!({ "type": "ping" }))),
+    )
 }
 
 #[cfg(test)]
@@ -563,6 +574,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r["state"], "cancelled");
+
+        // Tentar de novo: volta para a fila; só vale para item que falhou ou foi cancelado.
+        let r: Value = http
+            .post(format!("{base}/api/jobs/{id}/retry"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(r["state"], "queued");
+        let r = http
+            .post(format!("{base}/api/jobs/{id}/retry"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 409);
+        let r = http
+            .post(format!("{base}/api/jobs/{id}/nada"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 404);
+
         let r = http
             .delete(format!("{base}/api/jobs/{id}"))
             .send()
@@ -645,6 +680,8 @@ mod tests {
         let ev = read_events(&mut resp, 1).await;
         assert_eq!(ev[0]["type"], "snapshot");
         assert_eq!(ev[0]["jobs"][0]["id"], first.id.as_str());
+        assert_eq!(ev[0]["ui"], crate::ui::build_id());
+        assert_eq!(crate::ui::build_id().len(), 16);
 
         q.update(&first.id, crate::jobs::Save::Now, |j| {
             j.state = JobState::Transferring;

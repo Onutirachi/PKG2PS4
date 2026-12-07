@@ -525,6 +525,63 @@ impl Queue {
         Ok(job)
     }
 
+    /// Põe de novo na fila um item que falhou ou foi cancelado (tarefa do console já removida pelo
+    /// worker). Começa do zero, com outro token de URL, e vai para o grupo do seu Title ID entre os
+    /// que esperam, como um item novo; sem grupo, para o fim.
+    pub fn retry(&self, id: &str) -> Result<Job, QueueError> {
+        let (job, order, changed) = {
+            let mut inner = self.inner.lock();
+            let pos = inner
+                .jobs
+                .iter()
+                .position(|j| j.id == id)
+                .ok_or(QueueError::NotFound)?;
+            let old = &inner.jobs[pos];
+            if !matches!(old.state, JobState::Failed | JobState::Cancelled) {
+                return Err(QueueError::Invalid(
+                    "só dá para tentar de novo um item que falhou ou foi cancelado",
+                ));
+            }
+            if inner
+                .jobs
+                .iter()
+                .any(|j| j.id != id && j.path == old.path && !j.state.is_final())
+            {
+                return Err(QueueError::AlreadyQueued);
+            }
+            let mut job = inner.jobs.remove(pos);
+            job.state = JobState::Queued;
+            job.step = String::new();
+            job.request = None;
+            job.task_id = None;
+            job.file_token = uuid::Uuid::new_v4().simple().to_string();
+            job.progress = Progress::default();
+            job.error = None;
+            job.error_code = None;
+            job.finished_at = None;
+            job.updated_at = now_secs();
+            let new_pos = inner.insert_pos(job.title_id.as_deref(), job.role);
+            inner.jobs.insert(new_pos, job);
+            inner.dirty = true;
+            let mut changed = inner.refresh_base_missing();
+            let job = inner.jobs[new_pos].clone();
+            changed.retain(|j| j.id != job.id);
+            let order =
+                (new_pos != pos).then(|| inner.jobs.iter().map(|j| j.id.clone()).collect());
+            (job, order, changed)
+        };
+        self.emit(Event::Job {
+            job: Box::new(job.clone()),
+        });
+        if let Some(ids) = order {
+            self.emit(Event::Order { ids });
+        }
+        self.emit_jobs(changed);
+        self.save();
+        self.wake.notify_one();
+        Ok(job)
+    }
+
     /// Tira um item terminado (ou ainda na fila) da lista.
     pub fn remove(&self, id: &str) -> Result<(), QueueError> {
         let changed = {
@@ -828,6 +885,70 @@ mod tests {
         assert!(j.finished_at.is_some());
         assert_eq!(q.clear_finished(), 1);
         assert!(q.list().is_empty());
+    }
+
+    #[test]
+    fn retry_requeues_failed_or_cancelled_from_scratch() {
+        let q = Queue::in_memory();
+        let base = q.add(pkg("base", "CUSA00001", Role::Base)).unwrap();
+        let patch = q.add(pkg("patch", "CUSA00001", Role::Patch)).unwrap();
+        let other = q.add(pkg("outro", "CUSA00002", Role::Base)).unwrap();
+
+        // Só item que falhou ou foi cancelado.
+        assert!(matches!(q.retry(&base.id), Err(QueueError::Invalid(_))));
+        assert!(matches!(q.retry("nada"), Err(QueueError::NotFound)));
+
+        // O base falhou no meio da transferência; o patch ficou sem base.
+        q.update(&base.id, Save::Now, |j| {
+            j.state = JobState::Transferring;
+            j.task_id = Some(3);
+            j.progress.percent = 40.0;
+        });
+        q.update(&base.id, Save::Now, |j| {
+            j.state = JobState::Failed;
+            j.error = Some("erro".into());
+            j.error_code = Some(0x8099_0015);
+        });
+        assert!(missing(&q, "patch"));
+
+        let (_, mut rx) = q.snapshot_and_subscribe();
+        let j = q.retry(&base.id).unwrap();
+        assert_eq!(j.state, JobState::Queued);
+        assert_eq!(j.task_id, None);
+        assert_eq!(j.error, None);
+        assert_eq!(j.error_code, None);
+        assert_eq!(j.finished_at, None);
+        assert_eq!(j.progress, Progress::default());
+        assert_ne!(j.file_token, base.file_token, "URL nova");
+        // Volta antes do patch do mesmo jogo, que ainda espera; o patch volta a ter base.
+        assert_eq!(titles(&q), ["base", "patch", "outro"]);
+        assert!(!missing(&q, "patch"));
+        assert!(matches!(rx.try_recv().unwrap(), Event::Job { job } if job.id == base.id));
+
+        // Sem grupo esperando: vai para o fim e a página recebe a ordem nova.
+        q.request(&other.id, UserRequest::Cancel).unwrap();
+        q.update(&base.id, Save::Now, |j| j.state = JobState::Transferring);
+        q.update(&patch.id, Save::Now, |j| j.state = JobState::Done);
+        let (_, mut rx) = q.snapshot_and_subscribe();
+        q.retry(&other.id).unwrap();
+        assert_eq!(titles(&q), ["base", "patch", "outro"]);
+        assert!(matches!(rx.try_recv().unwrap(), Event::Job { .. }));
+        assert!(rx.try_recv().is_err(), "mesma posição: sem evento order");
+
+        q.update(&patch.id, Save::Now, |j| j.state = JobState::Failed);
+        q.update(&base.id, Save::Now, |j| j.state = JobState::Done);
+        let (_, mut rx) = q.snapshot_and_subscribe();
+        q.retry(&patch.id).unwrap();
+        assert_eq!(titles(&q), ["base", "outro", "patch"]);
+        assert!(matches!(rx.try_recv().unwrap(), Event::Job { .. }));
+        assert!(matches!(rx.try_recv().unwrap(), Event::Order { ids } if ids[2] == patch.id));
+
+        // O mesmo arquivo já voltou à fila por outro item: recusa.
+        q.update(&patch.id, Save::Now, |j| j.state = JobState::Cancelled);
+        let again = q.add(pkg("patch", "CUSA00001", Role::Patch)).unwrap();
+        assert!(matches!(q.retry(&patch.id), Err(QueueError::AlreadyQueued)));
+        q.remove(&again.id).unwrap();
+        q.retry(&patch.id).unwrap();
     }
 
     #[test]

@@ -12,6 +12,21 @@ const CSS: &str = include_str!("../ui/app.css");
 const JS: &str = include_str!("../ui/app.js");
 const ICON: &str = include_str!("../ui/icon.svg");
 
+/// Carimbo da interface embutida (hash dos arquivos). Vai no `snapshot`: uma página aberta que vê um
+/// carimbo diferente depois de reconectar está com a interface velha e se recarrega.
+pub(crate) fn build_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        for part in [INDEX, CSS, JS, ICON] {
+            h.update(part.as_bytes());
+            h.update([0]);
+        }
+        hex::encode(&h.finalize()[..8])
+    })
+}
+
 fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
     (
         [

@@ -199,6 +199,22 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   item usa sai do mapa e do disco. Se a fila começar um item no meio, para; o resto fica para a próxima
   varredura. Servidos em `/api/installed/icons/<nome>.png` com cache imutável. Console de teste: 13
   ícones distintos para 28 itens.
+- 2026-12-07 (T051): ações por item na Fila, conforme o estado: na fila → Tirar; preparando/enviando →
+  Cancelar; transferindo → Pausar, Cancelar; pausado → Retomar, Cancelar; instalando → nenhuma (o console
+  já recebeu tudo); falhou/cancelado → Tentar de novo, Tirar; concluído → Tirar. Cancelar um item que já
+  tem tarefa no console pede confirmação. Com um pedido à espera do console, a linha mostra "pausando…",
+  "retomando…" ou "cancelando…" no lugar dos botões. **Tentar de novo** (`POST /api/jobs/{id}/retry`, só
+  para falhou/cancelado; a tarefa no console já foi removida pelo worker) zera o item (progresso, erro,
+  task_id) com **token de URL novo** e o põe de novo na fila como um item novo: no grupo do Title ID entre
+  os que esperam, senão no fim (evento `order` quando muda de lugar). Recusa se o mesmo arquivo já voltou à
+  fila por outro item.
+- 2026-12-07 (T051): a página cuida da própria reconexão do SSE (o `EventSource` desiste em alguns casos e
+  não percebe uma conexão morta em silêncio). O servidor manda `{"type":"ping"}` a cada 15 s sem outro
+  evento; 40 s sem nada = conexão perdida. Perdida: faixa "Sem ligação com o servidor. Reconectando…", listas
+  esmaecidas e ações desligadas; tenta de novo em 1, 2, 3, 5 e depois a cada 10 s, e na hora quando a rede
+  volta ou a aba fica visível. A conexão nova começa com `snapshot`, que substitui tudo (revalida). O
+  `snapshot` traz `ui`, hash dos arquivos da interface embutida: se mudou desde a última conexão
+  (executável novo), a página se recarrega.
 - 2026-12-07: arquivo de download em andamento tem mensagem própria: início zerado (pré-alocado) →
   "arquivo ainda vazio no início"; menor que o tamanho do cabeçalho e sem nome `_0` → "arquivo
   incompleto". "PKG dividido incompleto" só para `_0` com partes faltando.
