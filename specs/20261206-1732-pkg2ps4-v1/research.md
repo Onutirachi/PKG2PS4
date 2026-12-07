@@ -322,3 +322,17 @@ jogos durante o teste). Primeira varredura 0,05 s (arquivos já no cache do sist
   usa o ícone do jogo base do mesmo Title ID (§6).
 - Dois updates do RDR2 1.32 em arquivos diferentes aparecem como dois itens (mesmo CONTENT_ID e versão):
   esperado, o caminho é a chave.
+
+## 16. T043 — selos com a biblioteca real × console (2026-12-07)
+
+`pkg2ps4 serve` numa pasta de dados temporária, pasta `E:\Games\Games\#Downloads\PS4` cadastrada pela API,
+varredura do console (28 itens) e `GET /api/library/badges`. Todos os selos conferem com o que está no PS4:
+- GTA V, Crash (jogo, patch 1.07, 2 DLCs de fase), RDR2 (jogo, patch 1.32 nos dois arquivos, 2 DLCs) e os
+  três GTA Definitive (jogo + patch 1.04): `installed`.
+- CoD BO2: jogo `installed`; patch 1.10 `update` (console em 1.00, sem patch); as duas DLCs `new`.
+- Bloodborne e Shadow of the Colossus (jogo): `new`; patch e DLC do Colossus: `base_missing`.
+- DLCs do God of War (CUSA07412) `base_missing`: o jogo base dele é um download em andamento (sem selo).
+- `3_EP9000-CUSA11993_00-00000000PREORDER.pkg` tem Title ID CUSA11993, e o jogo do mesmo lote é CUSA11995:
+  DLC com Title ID de outra região não casa com o jogo e ficaria `base_missing` mesmo com ele instalado.
+  Não tratado (o PKG do jogo ainda está baixando); observar quando acontecer.
+- Itens com erro (downloads em andamento) ficam sem selo.

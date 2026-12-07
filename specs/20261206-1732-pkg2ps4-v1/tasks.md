@@ -52,7 +52,9 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       `server::installed` varre ao abrir, a pedido, ao concluir item e a cada 10 min, nunca com a fila
       ocupada; `GET /api/installed`, `POST /api/installed/scan`, evento SSE `installed`; alimenta
       `set_installed_bases`. Validado no console: 28 itens em ~4 s, payload vivo depois (research §14).)
-- [ ] T043 Comparação biblioteca × instalado (selos: novo, instalado, update, mais novo, base ausente).
+- [x] T043 Comparação biblioteca × instalado (selos: novo, instalado, update, mais novo, base ausente).
+      (`server::compare` + `GET /api/library/badges` + `badges` no snapshot e evento SSE `badges`;
+      biblioteca real × console conferida, research §16.)
 
 ## Fase 5 — Interface
 - [ ] T050 Layout: abas Biblioteca / Fila / No PS4 / Configurações; blocos com ícone e nome no estilo PS4;

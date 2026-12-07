@@ -1,6 +1,7 @@
 //! Servidor HTTP: arquivos para o PS4, API e interface.
 
 pub mod api;
+pub mod compare;
 pub mod coverage;
 pub mod files;
 pub mod installed;

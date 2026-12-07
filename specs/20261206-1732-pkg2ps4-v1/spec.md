@@ -168,6 +168,18 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   (202), `POST /api/library/folders` e `/folders/remove` (`{path}`), `POST /api/library/files` e
   `/files/remove` (`{paths}`). SSE: `snapshot` traz `library`; evento `library` só inclui `items` quando a
   lista mudou desde o último evento daquela conexão (sem `items`, a página mantém a lista).
+- 2026-12-07 (T043): selos calculados no servidor (`server::compare`, função pura sobre biblioteca, último
+  instalado e fila). Jogo base compara com o jogo instalado do mesmo Title ID; update com o update instalado
+  do mesmo Title ID ou, sem ele, com a versão do jogo; DLC procura a DLC instalada pelo CONTENT_ID. Versão
+  igual → `installed`; PKG mais novo → `update`; mais velho → `older` (instalada mais nova); não instalado →
+  `new`, ou `base_missing` (update/DLC sem jogo base instalado nem na fila, mesma regra do T044). Versões
+  comparadas por número ("1.10" > "01.09"); versão ilegível conta como instalado, exceto update sem update
+  instalado, que fica `update`. A fila conta: base na fila (exceto falho/cancelado) é presente; item
+  concluído depois da última varredura conta como instalado na versão dele. Sem nenhuma varredura do
+  console não há selo (`badge: null`); PKG ilegível ou de tipo desconhecido também não. Cada selo traz
+  `installed_version` e `job_id` (item da fila não terminado com o mesmo arquivo). API: `GET
+  /api/library/badges` (mapa id → selo); `snapshot` traz `badges`; evento SSE `badges` só quando algum selo
+  mudou, logo depois do evento que causou a mudança. Validado com a biblioteca real × console (research §16).
 - 2026-12-07: arquivo de download em andamento tem mensagem própria: início zerado (pré-alocado) →
   "arquivo ainda vazio no início"; menor que o tamanho do cabeçalho e sem nome `_0` → "arquivo
   incompleto". "PKG dividido incompleto" só para `_0` com partes faltando.

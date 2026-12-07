@@ -4,7 +4,9 @@
 //! eventos (conexão lenta), recebe outro `snapshot`. Assim, atualizar, fechar ou reabrir a página nunca
 //! perde o progresso.
 //!
-//! Eventos: `snapshot` (fila, instalado e biblioteca), `job`, `removed`, `order`, `installed` e `library`.
+//! Eventos: `snapshot` (fila, instalado, biblioteca e selos), `job`, `removed`, `order`, `installed`,
+//! `library` e `badges`. O evento `badges` (selo de cada item da biblioteca, T043) vem só quando algum
+//! selo mudou, logo depois do evento que causou a mudança.
 //! No evento `library` o campo `items` só vem quando a lista mudou desde o último evento daquela
 //! conexão; sem ele, a página mantém a lista que já tem (o progresso da varredura não reenvia tudo).
 
@@ -23,6 +25,7 @@ use pkg2ps4_pkg::{PkgFile, is_secondary_part};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::compare::{self, Badges};
 use crate::installed::{Installed, InstalledState};
 use crate::jobs::{Job, NewJob, Queue, QueueError, UserRequest};
 use crate::library::{
@@ -69,6 +72,7 @@ pub fn router(queue: Arc<Queue>, installed: Arc<Installed>, library: Arc<Library
         .route("/api/library/files", post(library_add_files))
         .route("/api/library/files/remove", post(library_remove_files))
         .route("/api/library/icons/{name}", get(library_icon))
+        .route("/api/library/badges", get(library_badges))
         .route("/api/events", get(events))
         .with_state(AppState {
             queue,
@@ -264,6 +268,15 @@ async fn library_remove_files(
 }
 
 /// Ícone de um PKG da biblioteca. O nome é o hash do conteúdo: pode ficar em cache para sempre.
+/// Selo de cada item da biblioteca (por id), comparando com o instalado e a fila.
+async fn library_badges(
+    State(q): State<Arc<Queue>>,
+    State(i): State<Arc<Installed>>,
+    State(l): State<Arc<Library>>,
+) -> Json<Badges> {
+    Json(compare::badges(&l.state().items, &i.state(), &q.list()))
+}
+
 async fn library_icon(State(l): State<Arc<Library>>, Path(name): Path<String>) -> Response {
     let Some(path) = l.icon_path(&name) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -285,12 +298,18 @@ fn json_event<T: Serialize>(value: &T) -> SseEvent {
     SseEvent::default().data(serde_json::to_string(value).unwrap_or_default())
 }
 
-fn snapshot_event(jobs: &[Job], installed: &InstalledState, library: &LibraryState) -> SseEvent {
+fn snapshot_event(
+    jobs: &[Job],
+    installed: &InstalledState,
+    library: &LibraryState,
+    badges: &Badges,
+) -> SseEvent {
     json_event(&serde_json::json!({
         "type": "snapshot",
         "jobs": jobs,
         "installed": installed,
         "library": library,
+        "badges": badges,
     }))
 }
 
@@ -320,19 +339,47 @@ struct EventStream {
     library: tokio::sync::watch::Receiver<LibraryState>,
     /// Itens da biblioteca já enviados a esta página.
     library_sent: Vec<LibraryItem>,
+    /// Selos já enviados a esta página.
+    badges_sent: Badges,
+    /// Evento `badges` à espera de sair depois do evento que o causou.
+    pending: Option<SseEvent>,
 }
 
 impl EventStream {
     fn snapshot(&mut self, jobs: &[Job]) -> SseEvent {
         let library = self.library.borrow_and_update().clone();
         self.library_sent.clone_from(&library.items);
-        snapshot_event(jobs, &self.installed.borrow_and_update(), &library)
+        let installed = self.installed.borrow_and_update().clone();
+        self.badges_sent = compare::badges(&library.items, &installed, jobs);
+        snapshot_event(jobs, &installed, &library, &self.badges_sent)
+    }
+
+    /// Recalcula os selos; se mudaram, deixa o evento `badges` para a próxima volta.
+    fn check_badges(&mut self) {
+        let badges = compare::badges(
+            &self.library.borrow().items,
+            &self.installed.borrow(),
+            &self.queue.list(),
+        );
+        if badges != self.badges_sent {
+            self.pending = Some(json_event(
+                &serde_json::json!({ "type": "badges", "badges": badges }),
+            ));
+            self.badges_sent = badges;
+        }
     }
 
     async fn next(&mut self) -> Option<SseEvent> {
-        if let Some(ev) = self.first.take() {
+        if let Some(ev) = self.first.take().or_else(|| self.pending.take()) {
             return Some(ev);
         }
+        let ev = self.next_change().await?;
+        // Depois de um `snapshot` não muda nada: ele já leva os selos.
+        self.check_badges();
+        Some(ev)
+    }
+
+    async fn next_change(&mut self) -> Option<SseEvent> {
         tokio::select! {
             r = self.jobs.recv() => match r {
                 Ok(e) => Some(json_event(&e)),
@@ -375,6 +422,8 @@ async fn events(
         installed: i.subscribe(),
         library: l.subscribe(),
         library_sent: Vec::new(),
+        badges_sent: Badges::new(),
+        pending: None,
     };
     st.first = Some(st.snapshot(&jobs));
     let stream = futures_util::stream::unfold(st, |mut st| async move {
@@ -637,6 +686,87 @@ mod tests {
         assert_eq!(ev[0]["installed"]["scanning"], true);
     }
 
+    #[tokio::test]
+    async fn badges_follow_installed_and_queue() {
+        use pkg2ps4_ps4::installed::{InstalledItem, InstalledKind, Storage};
+
+        let dir = tempfile::tempdir().unwrap();
+        let game = write_pkg_as(dir.path(), "jogo", "gd");
+        let patch = write_pkg_as(dir.path(), "patch", "gp");
+        let library = Arc::new(Library::in_memory(&dir.path().join("icons")));
+        library.add_files(&[game.clone(), patch.clone()]);
+        library.scan_blocking();
+        let ids: std::collections::HashMap<PathBuf, String> = library
+            .state()
+            .items
+            .into_iter()
+            .map(|i| (i.path, i.id))
+            .collect();
+        let (game_id, patch_id) = (ids[&game].as_str(), ids[&patch].as_str());
+
+        let q = Arc::new(Queue::in_memory());
+        let installed = Arc::new(Installed::in_memory());
+        installed.update(|s| s.scanned_at = Some(1));
+        let base = serve_all(q.clone(), installed.clone(), library).await;
+
+        let mut resp = reqwest::get(format!("{base}/api/events")).await.unwrap();
+        let ev = read_events(&mut resp, 1).await.remove(0);
+        assert_eq!(ev["type"], "snapshot");
+        assert_eq!(ev["badges"][game_id]["badge"], "new");
+        assert_eq!(ev["badges"][patch_id]["badge"], "base_missing");
+
+        // Jogo base instalado no console: evento `installed` e logo depois `badges`.
+        installed.update(|s| {
+            s.items.push(InstalledItem {
+                kind: InstalledKind::Game,
+                storage: Storage::Internal,
+                title_id: "CUSA00001".to_owned(),
+                dlc_label: None,
+                content_id: None,
+                title: None,
+                version: None,
+                size: 1,
+                pkg_path: "/user/app/CUSA00001/app.pkg".to_owned(),
+                icon_path: None,
+                error: None,
+            });
+        });
+        let ev = read_events(&mut resp, 2).await;
+        assert_eq!(ev[0]["type"], "installed");
+        assert_eq!(ev[1]["type"], "badges");
+        assert_eq!(ev[1]["badges"][game_id]["badge"], "installed");
+        assert_eq!(ev[1]["badges"][patch_id]["badge"], "update");
+
+        // Na fila: o item aponta o job.
+        let job = q
+            .add(NewJob::from_pkg(&PkgFile::open(&patch).unwrap()))
+            .unwrap();
+        let ev = read_events(&mut resp, 2).await;
+        assert_eq!(ev[0]["type"], "job");
+        assert_eq!(ev[1]["type"], "badges");
+        assert_eq!(ev[1]["badges"][patch_id]["job_id"], job.id.as_str());
+
+        // Progresso sem mudança de selo: nenhum evento `badges`.
+        q.update(&job.id, crate::jobs::Save::Later, |j| {
+            j.step = "x".to_owned()
+        });
+        q.update(&job.id, crate::jobs::Save::Later, |j| {
+            j.step = "y".to_owned()
+        });
+        let ev = read_events(&mut resp, 2).await;
+        assert_eq!(ev[0]["type"], "job");
+        assert_eq!(ev[1]["type"], "job");
+
+        let b: Value = reqwest::get(format!("{base}/api/library/badges"))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(b[game_id]["badge"], "installed");
+        assert_eq!(b[patch_id]["job_id"], job.id.as_str());
+    }
+
     const PNG_ICON: &[u8] = b"\x89PNG\r\n\x1a\nicone";
 
     #[tokio::test]
@@ -695,8 +825,13 @@ mod tests {
 
         // Eventos até a varredura terminar com o item; `items` só vem quando muda.
         let mut item = Value::Null;
+        let mut badges = Value::Null;
         for _ in 0..20 {
             let ev = read_events(&mut resp, 1).await.remove(0);
+            if ev["type"] == "badges" {
+                badges = ev["badges"].clone();
+                continue;
+            }
             assert_eq!(ev["type"], "library");
             if let Some(items) = ev["library"]["items"].as_array()
                 && !items.is_empty()
@@ -709,6 +844,15 @@ mod tests {
         }
         assert_eq!(item["title"], "Jogo");
         assert_eq!(item["role"], "base");
+        if badges.is_null() {
+            // O evento `badges` vem logo depois do `library` que trouxe o item.
+            let ev = read_events(&mut resp, 1).await.remove(0);
+            assert_eq!(ev["type"], "badges");
+            badges = ev["badges"].clone();
+        }
+        // Sem varredura do console: o item aparece, mas sem selo.
+        let id = item["id"].as_str().unwrap();
+        assert_eq!(badges[id]["badge"], Value::Null, "{badges}");
 
         let s: Value = http
             .get(format!("{base}/api/library"))
