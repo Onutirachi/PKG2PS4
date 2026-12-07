@@ -4,9 +4,9 @@
 //! eventos (conexão lenta), recebe outro `snapshot`. Assim, atualizar, fechar ou reabrir a página nunca
 //! perde o progresso.
 //!
-//! Eventos: `snapshot` (fila, instalado, biblioteca, selos e `ui`, o carimbo da interface), `ping`
-//! (a cada 15 s sem outro evento), `job`, `removed`, `order`, `installed`,
-//! `library` e `badges`. O evento `badges` (selo de cada item da biblioteca, T043) vem só quando algum
+//! Eventos: `snapshot` (fila, instalado, biblioteca, selos, configurações e `ui`, o carimbo da
+//! interface), `ping` (a cada 15 s sem outro evento), `job`, `removed`, `order`, `installed`,
+//! `library`, `badges` e `settings`. O evento `badges` (selo de cada item da biblioteca, T043) vem só quando algum
 //! selo mudou, logo depois do evento que causou a mudança.
 //! No evento `library` o campo `items` só vem quando a lista mudou desde o último evento daquela
 //! conexão; sem ele, a página mantém a lista que já tem (o progresso da varredura não reenvia tudo).
@@ -15,7 +15,7 @@ use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{FromRef, Path, State};
+use axum::extract::{Extension, FromRef, Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -32,12 +32,20 @@ use crate::jobs::{Job, NewJob, Queue, QueueError, UserRequest};
 use crate::library::{
     AddFiles, Library, LibraryError, LibraryItem, LibraryState, PAGE_STALE_AFTER,
 };
+use crate::settings::{self, Peer, Settings, SettingsState};
 
 #[derive(Clone)]
 struct AppState {
     queue: Arc<Queue>,
     installed: Arc<Installed>,
     library: Arc<Library>,
+    settings: Arc<Settings>,
+}
+
+impl FromRef<AppState> for Arc<Settings> {
+    fn from_ref(s: &AppState) -> Self {
+        s.settings.clone()
+    }
 }
 
 impl FromRef<AppState> for Arc<Queue> {
@@ -58,7 +66,14 @@ impl FromRef<AppState> for Arc<Library> {
     }
 }
 
-pub fn router(queue: Arc<Queue>, installed: Arc<Installed>, library: Arc<Library>) -> Router {
+/// Rotas da interface e da API. Para o filtro de acesso pela rede valer, sirva com
+/// `into_make_service_with_connect_info::<SocketAddr>()`.
+pub fn router(
+    queue: Arc<Queue>,
+    installed: Arc<Installed>,
+    library: Arc<Library>,
+    settings: Arc<Settings>,
+) -> Router {
     Router::new()
         .route("/api/jobs", get(list).post(add))
         .route("/api/jobs/clear", post(clear))
@@ -75,12 +90,22 @@ pub fn router(queue: Arc<Queue>, installed: Arc<Installed>, library: Arc<Library
         .route("/api/library/files/remove", post(library_remove_files))
         .route("/api/library/icons/{name}", get(library_icon))
         .route("/api/library/badges", get(library_badges))
+        .route(
+            "/api/settings",
+            get(settings::get_settings).post(settings_change),
+        )
+        .route("/api/settings/test", post(settings_test))
         .route("/api/events", get(events))
         .merge(crate::ui::router())
+        .layer(axum::middleware::from_fn_with_state(
+            settings.clone(),
+            settings::guard,
+        ))
         .with_state(AppState {
             queue,
             installed,
             library,
+            settings,
         })
 }
 
@@ -308,6 +333,40 @@ async fn icon_response(path: Option<PathBuf>) -> Response {
     }
 }
 
+/// Muda as configurações. IP novo: o worker e a varredura passam a usá-lo na próxima conversa com o
+/// console, e o instalado é varrido de novo (pode ser outro console).
+async fn settings_change(
+    State(s): State<Arc<Settings>>,
+    State(i): State<Arc<Installed>>,
+    Json(change): Json<settings::SettingsChange>,
+) -> Result<Json<settings::SettingsView>, ApiError> {
+    let (view, ip_changed) = settings::apply(&s, change).map_err(|(c, m)| ApiError(c, m))?;
+    if ip_changed {
+        i.request_scan();
+    }
+    Ok(Json(view))
+}
+
+/// Testa o console (o IP digitado ou o salvo). Leva alguns segundos; não mexe na fila.
+async fn settings_test(
+    State(s): State<Arc<Settings>>,
+    State(q): State<Arc<Queue>>,
+    State(i): State<Arc<Installed>>,
+    body: Option<Json<settings::TestRequest>>,
+) -> Result<Json<settings::TestReport>, ApiError> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let ip = settings::test_target(&s, &req).map_err(|(c, m)| ApiError(c, m))?;
+    // Mesma regra da varredura (T042): FTP não disputa a rede com uma transferência.
+    let ftp_skip = if q.list().iter().any(|j| j.state.is_active()) {
+        Some("não testado agora: há um item da fila em andamento".to_owned())
+    } else if i.state().scanning && Some(ip) == s.ps4_ip() {
+        Some("não testado agora: a lista do PS4 está sendo lida pelo FTP, que atende uma conexão por vez".to_owned())
+    } else {
+        None
+    };
+    Ok(Json(settings::test_connection(ip, ftp_skip).await))
+}
+
 fn json_event<T: Serialize>(value: &T) -> SseEvent {
     SseEvent::default().data(serde_json::to_string(value).unwrap_or_default())
 }
@@ -317,6 +376,7 @@ fn snapshot_event(
     installed: &InstalledState,
     library: &LibraryState,
     badges: &Badges,
+    settings: &Settings,
 ) -> SseEvent {
     json_event(&serde_json::json!({
         "type": "snapshot",
@@ -325,6 +385,7 @@ fn snapshot_event(
         "installed": installed,
         "library": library,
         "badges": badges,
+        "settings": settings.view(),
     }))
 }
 
@@ -358,6 +419,10 @@ struct EventStream {
     badges_sent: Badges,
     /// Evento `badges` à espera de sair depois do evento que o causou.
     pending: Option<SseEvent>,
+    settings: Arc<Settings>,
+    settings_rx: tokio::sync::watch::Receiver<SettingsState>,
+    /// A página está em outro aparelho: a conexão termina se o acesso pela rede for desligado.
+    remote: bool,
 }
 
 impl EventStream {
@@ -366,7 +431,14 @@ impl EventStream {
         self.library_sent.clone_from(&library.items);
         let installed = self.installed.borrow_and_update().clone();
         self.badges_sent = compare::badges(&library.items, &installed, jobs);
-        snapshot_event(jobs, &installed, &library, &self.badges_sent)
+        self.settings_rx.mark_unchanged();
+        snapshot_event(
+            jobs,
+            &installed,
+            &library,
+            &self.badges_sent,
+            &self.settings,
+        )
     }
 
     /// Recalcula os selos; se mudaram, deixa o evento `badges` para a próxima volta.
@@ -417,6 +489,19 @@ impl EventStream {
                 }
                 Err(_) => None,
             },
+            r = self.settings_rx.changed() => match r {
+                Ok(()) => {
+                    let remote_access = self.settings_rx.borrow_and_update().remote_access;
+                    if self.remote && !remote_access {
+                        return None;
+                    }
+                    Some(json_event(&serde_json::json!({
+                        "type": "settings",
+                        "settings": self.settings.view(),
+                    })))
+                }
+                Err(_) => None,
+            },
         }
     }
 }
@@ -431,6 +516,8 @@ async fn events(
     State(q): State<Arc<Queue>>,
     State(i): State<Arc<Installed>>,
     State(l): State<Arc<Library>>,
+    State(s): State<Arc<Settings>>,
+    peer: Option<Extension<Peer>>,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     l.request_if_stale(PAGE_STALE_AFTER);
     let (jobs, rx) = q.snapshot_and_subscribe();
@@ -443,6 +530,9 @@ async fn events(
         library_sent: Vec::new(),
         badges_sent: Badges::new(),
         pending: None,
+        settings_rx: s.subscribe(),
+        settings: s,
+        remote: peer.is_some_and(|p| p.remote),
     };
     st.first = Some(st.snapshot(&jobs));
     let stream = futures_util::stream::unfold(st, |mut st| async move {
@@ -475,7 +565,10 @@ mod tests {
     async fn serve_all(q: Arc<Queue>, installed: Arc<Installed>, library: Arc<Library>) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router(q, installed, library)).await });
+        let settings = Arc::new(Settings::in_memory());
+        tokio::spawn(async move {
+            axum::serve(listener, router(q, installed, library, settings)).await
+        });
         format!("http://{addr}")
     }
 
@@ -1008,5 +1101,165 @@ mod tests {
                 .unwrap();
             assert_eq!(r.status(), 404, "{bad}");
         }
+    }
+
+    /// Servidor em todas as interfaces com o endereço do cliente (como o `serve`). Devolve a porta.
+    async fn serve_lan(settings: Arc<Settings>) -> u16 {
+        let listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let icons = std::env::temp_dir().join("pkg2ps4-test-sem-icones");
+        let app = router(
+            Arc::new(Queue::in_memory()),
+            Arc::new(Installed::in_memory()),
+            Arc::new(Library::in_memory(&icons)),
+            settings,
+        )
+        .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        port
+    }
+
+    #[tokio::test]
+    async fn settings_get_change_and_event() {
+        let q = Arc::new(Queue::in_memory());
+        let base = serve(q).await;
+        let http = reqwest::Client::new();
+
+        let s: Value = http
+            .get(format!("{base}/api/settings"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(s["ps4_ip"], Value::Null);
+        assert_eq!(s["remote_access"], false);
+
+        let mut resp = reqwest::get(format!("{base}/api/events")).await.unwrap();
+        let ev = read_events(&mut resp, 1).await;
+        assert_eq!(ev[0]["settings"]["ps4_ip"], Value::Null);
+
+        let r = http
+            .post(format!("{base}/api/settings"))
+            .json(&serde_json::json!({ "ps4_ip": "192.168.0" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 400);
+        let err: Value = r.json().await.unwrap();
+        assert!(err["error"].as_str().unwrap().contains("não é um IP válido"));
+
+        let s: Value = http
+            .post(format!("{base}/api/settings"))
+            .json(&serde_json::json!({ "ps4_ip": "192.168.0.200" }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(s["ps4_ip"], "192.168.0.200");
+        let ev = read_events(&mut resp, 1).await;
+        assert_eq!(ev[0]["type"], "settings");
+        assert_eq!(ev[0]["settings"]["ps4_ip"], "192.168.0.200");
+    }
+
+    #[tokio::test]
+    async fn settings_test_reports_each_part() {
+        let base = serve(Arc::new(Queue::in_memory())).await;
+        let http = reqwest::Client::new();
+        // Sem IP salvo nem digitado: pede o IP.
+        let r = http
+            .post(format!("{base}/api/settings/test"))
+            .json(&serde_json::json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 400);
+        // Este PC: nada nas portas do payload nem do FTP (recusa = "na rede").
+        let r: Value = http
+            .post(format!("{base}/api/settings/test"))
+            .json(&serde_json::json!({ "ps4_ip": "127.0.0.1" }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(r["ip"], "127.0.0.1");
+        assert_eq!(r["console"]["status"], "ok");
+        assert_eq!(r["payload"]["status"], "warn");
+        assert_eq!(r["ftp"]["status"], "fail");
+    }
+
+    /// Endereço deste PC na rede local, se houver (o teste de acesso pela rede precisa dele).
+    fn lan_ip() -> Option<std::net::IpAddr> {
+        let ip = pkg2ps4_ps4::console::local_ip_towards("192.168.0.1".parse().unwrap()).ok()?;
+        (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
+    }
+
+    #[tokio::test]
+    async fn remote_access_guard() {
+        let settings = Arc::new(Settings::in_memory());
+        let port = serve_lan(settings.clone()).await;
+        let http = reqwest::Client::new();
+
+        // Deste PC: sempre.
+        let r = http
+            .get(format!("http://127.0.0.1:{port}/api/settings"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+
+        let Some(ip) = lan_ip() else {
+            eprintln!("sem rede local; parte remota do teste pulada");
+            return;
+        };
+        let remote = format!("http://{ip}:{port}");
+        let r = http.get(format!("{remote}/")).send().await.unwrap();
+        assert_eq!(r.status(), 403);
+        assert!(r.text().await.unwrap().contains("acesso pela rede desligado"));
+        let r = http
+            .get(format!("{remote}/api/settings"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 403);
+
+        // Ligado: a página da rede abre e recebe eventos.
+        http.post(format!("http://127.0.0.1:{port}/api/settings"))
+            .json(&serde_json::json!({ "remote_access": true }))
+            .send()
+            .await
+            .unwrap();
+        let r = http.get(format!("{remote}/")).send().await.unwrap();
+        assert_eq!(r.status(), 200);
+        let mut sse = http
+            .get(format!("{remote}/api/events"))
+            .send()
+            .await
+            .unwrap();
+        let ev = read_events(&mut sse, 1).await;
+        assert_eq!(ev[0]["settings"]["remote_access"], true);
+        assert!(ev[0]["settings"]["lan_url"].is_null(), "porta 0 em memória");
+
+        // Desligado: a página da rede perde o SSE; a deste PC continua.
+        let mut local_sse = http
+            .get(format!("http://127.0.0.1:{port}/api/events"))
+            .send()
+            .await
+            .unwrap();
+        read_events(&mut local_sse, 1).await;
+        settings.update(|s| s.remote_access = false);
+        let end = tokio::time::timeout(std::time::Duration::from_secs(5), sse.chunk())
+            .await
+            .expect("o SSE remoto deveria terminar");
+        assert!(matches!(end, Ok(None) | Err(_)), "{end:?}");
+        let ev = read_events(&mut local_sse, 1).await;
+        assert_eq!(ev[0]["type"], "settings");
+        let r = http.get(format!("{remote}/")).send().await.unwrap();
+        assert_eq!(r.status(), 403);
     }
 }

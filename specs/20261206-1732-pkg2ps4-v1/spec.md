@@ -72,8 +72,8 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 
 ### R6. Rede e segurança
 - Rotas de arquivo para o PS4: escutam na rede local (o console precisa alcançar).
-- Interface e API: por padrão só `localhost`. Acesso pela rede (celular) é opcional, ligado nas
-  configurações, com PIN.
+- Interface e API: por padrão só este PC. Acesso pela rede (celular) é opcional, ligado nas
+  configurações, **sem PIN** (decisão de 2026-12-07, T052).
 - Nenhum binário de terceiros: o payload é nosso, compilado neste repositório; o PC confere o hash do
   payload embutido.
 
@@ -91,7 +91,8 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 - Se a escuta cair (ex.: rest mode), refaz o socket sozinho.
 
 ### R8. Configuração e uso
-- IP do PS4 salvo nas configurações; botão "testar conexão" (payload, BinLoader, FTP).
+- IP do PS4 salvo nas configurações; botão "testar conexão" (console, payload, FTP; o BinLoader não é
+  sondado, ver Decisões T052).
 - Executável abre o navegador na interface ao iniciar; porta configurável por argumento/config.
 - Interface em pt-BR.
 - Roda em **Windows e Linux** (x86_64). Dados em pasta padrão do sistema (`%APPDATA%\pkg2ps4`,
@@ -139,7 +140,7 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
 - 2026-12-06: "concluído" = o console recebeu todos os bytes e não há conexão aberta no PC por 15 s (estado
   "instalando" nesse intervalo); tarefa que some depois de receber tudo também conta como concluída, antes
   disso é falha. A confirmar com a instalação grande (T023).
-- 2026-12-06: portas no PC — interface/API **12870 só em 127.0.0.1**; arquivos para o console **12860** em
+- 2026-12-06: portas no PC — interface/API **12870 só em 127.0.0.1** (desde o T052: todas as interfaces, com filtro); arquivos para o console **12860** em
   todas as interfaces. Dados em `%APPDATA%\pkg2ps4` (Windows) ou `~/.local/share/pkg2ps4` (Linux).
 - 2026-12-06: API da fila — `GET/POST /api/jobs` (POST `{paths:[…]}` acrescenta e devolve `added`/`errors`),
   `POST /api/jobs/{id}/{pause|resume|cancel}`, `DELETE /api/jobs/{id}`, `POST /api/jobs/clear`,
@@ -215,6 +216,28 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   volta ou a aba fica visível. A conexão nova começa com `snapshot`, que substitui tudo (revalida). O
   `snapshot` traz `ui`, hash dos arquivos da interface embutida: se mudou desde a última conexão
   (executável novo), a página se recarrega.
+- 2026-12-07 (T052): configurações em `server::settings`, gravadas em `settings.json` na pasta de dados
+  (IP do PS4 e acesso pela rede). `serve --ip` virou opcional: se vier, substitui o salvo e fica salvo;
+  sem IP nenhum o servidor abre assim mesmo, a página mostra o aviso "Informe o IP do PS4" e o worker e a
+  varredura dão "IP do PS4 não configurado". O worker (`Ps4Console`) e a varredura (`FtpSource`) leem o IP
+  a cada conversa com o console: trocar o IP vale na hora, mesmo no meio de uma transferência (o BGFT
+  continua baixando do PC; só a consulta de progresso passa a ir ao IP novo), e começa do zero o cliente
+  e a política de reenvio do console anterior. IP novo pede uma varredura do instalado. Só IPv4.
+- 2026-12-07 (T052): **testar conexão** (`POST /api/settings/test`, com o IP digitado ou, sem ele, o
+  salvo) mostra três linhas: console (responde/na rede/fora), payload (versão e porta; versão diferente
+  da embutida é ressalva) e FTP (conecta, entra e sai). **Não toca no BinLoader** (research §13): o
+  envio do payload já é automático quando uma instalação começa e nenhum responde (T025); o teste só diz
+  "vai ser enviado sozinho". O FTP não é testado com um item da fila ocupando a vez (mesma regra da
+  varredura) nem durante a varredura do mesmo console (o FTP do GoldHEN atende uma sessão por vez).
+  "Salvar" o IP já roda o teste.
+- 2026-12-07 (T052): **acesso pela rede sem PIN** (o usuário preferiu assim). A interface/API passa a
+  escutar em **todas as interfaces** na 12870 (substitui "só em 127.0.0.1"); o filtro `settings::guard`
+  atende sempre quem vem deste PC (loopback) e os outros aparelhos só com o acesso ligado; desligado,
+  eles recebem 403 (página "acesso pela rede desligado" ou JSON na API). Desligar corta na hora o SSE
+  das páginas de outros aparelhos. As Configurações mostram o endereço para abrir no outro aparelho
+  (IP deste PC na rota até o console). Nada de senha: quem estiver na mesma rede pode mexer na fila.
+  SSE: `snapshot` traz `settings` e o evento `settings` avisa as mudanças. Validado da máquina Linux
+  (192.168.0.30) contra o PC: 403 → 200 ao ligar → SSE cortado em 2,0 s ao desligar → 403.
 - 2026-12-07: arquivo de download em andamento tem mensagem própria: início zerado (pré-alocado) →
   "arquivo ainda vazio no início"; menor que o tamanho do cabeçalho e sem nome `_0` → "arquivo
   incompleto". "PKG dividido incompleto" só para `_0` com partes faltando.

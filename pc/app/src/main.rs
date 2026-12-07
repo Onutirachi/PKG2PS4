@@ -53,9 +53,9 @@ enum Command {
     },
     /// Servidor completo: fila de instalação, API e arquivos para o console.
     Serve {
-        /// IP do PS4.
+        /// IP do PS4 (fica salvo nas configurações; sem ele, usa o salvo ou o informado na interface).
         #[arg(long)]
-        ip: IpAddr,
+        ip: Option<IpAddr>,
         /// Pasta dos dados (fila, cache). Padrão: pasta de dados do usuário.
         #[arg(long, value_name = "PASTA")]
         data: Option<PathBuf>,

@@ -175,6 +175,26 @@ main { max-width: 1180px; margin: 0 auto; padding: 20px 28px 80px; }
 .row.job .pending { color: var(--muted); font-size: 12px; font-style: italic; }
 
 /* ---------- sem ligação com o servidor ---------- */
+.notice-bar {
+  margin: 0 0 14px; padding: 10px 14px; border-radius: var(--radius);
+  background: rgba(240, 180, 60, 0.12); border: 1px solid rgba(240, 180, 60, 0.35); color: var(--amber);
+}
+.notice-bar a { color: var(--text); }
+.checks { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.checks li { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 8px; background: var(--panel); }
+.checks li .ic { width: 1.2em; text-align: center; font-weight: 700; flex: none; }
+.checks li b { width: 70px; flex: none; font-weight: 600; }
+.checks li span.t { color: var(--muted); }
+.checks li.ok .ic { color: var(--green); }
+.checks li.warn .ic { color: var(--amber); }
+.checks li.fail .ic { color: var(--red); }
+.checks li.fail span.t { color: var(--text); }
+.checks li.skip .ic { color: var(--muted); }
+.checks li.wait { color: var(--muted); }
+.switch { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.switch input { width: 18px; height: 18px; accent-color: var(--accent); }
+.lanurl { margin: 10px 0 0; color: var(--muted); }
+.lanurl a { color: var(--accent-hi); font-family: ui-monospace, Consolas, monospace; }
 .offline-bar {
   margin-bottom: 16px; padding: 10px 16px; border-radius: var(--radius);
   background: rgba(255,107,107,.14); border: 1px solid rgba(255,107,107,.5); color: #ffc4c4;

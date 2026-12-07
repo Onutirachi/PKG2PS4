@@ -21,6 +21,7 @@
 
 <main>
   <div class="offline-bar" id="offline" hidden>Sem ligação com o servidor. Reconectando… O que está na tela pode estar desatualizado.</div>
+  <div class="notice-bar" id="noip" hidden>Informe o IP do PS4 em <a href="#config">Configurações</a> para instalar e ver o que já está no console.</div>
   <section id="tab-biblioteca" class="tab" hidden>
     <div class="toolbar">
       <input type="search" id="lib-search" placeholder="Buscar por nome, Title ID ou arquivo" autocomplete="off">
@@ -59,6 +60,22 @@
   </section>
 
   <section id="tab-config" class="tab" hidden>
+    <div class="panel">
+      <h2>PS4</h2>
+      <p class="hint">IP do console na sua rede. No PS4: Configurações › Rede › Ver status da conexão.</p>
+      <form class="addpath" id="cfg-ip-form">
+        <input type="text" id="cfg-ip" inputmode="decimal" placeholder="ex.: 192.168.0.200" autocomplete="off">
+        <button class="btn primary" id="cfg-ip-save">Salvar</button>
+        <button type="button" class="btn" id="cfg-test">Testar conexão</button>
+      </form>
+      <ul class="checks" id="cfg-checks" hidden></ul>
+    </div>
+    <div class="panel">
+      <h2>Acesso pela rede</h2>
+      <p class="hint">Abrir esta interface no celular ou em outro aparelho da sua rede. Não pede senha: quem estiver na mesma rede pode mexer na fila.</p>
+      <label class="switch"><input type="checkbox" id="cfg-remote"> Permitir acesso pela rede</label>
+      <p class="lanurl" id="cfg-lanurl" hidden></p>
+    </div>
     <div class="panel">
       <h2>Pastas da biblioteca</h2>
       <p class="hint">Os PKGs destas pastas (e das subpastas) aparecem na Biblioteca.</p>

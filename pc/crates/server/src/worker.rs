@@ -14,6 +14,7 @@ use pkg2ps4_ps4::payload::{InstallRequest, PayloadClient, TaskOp, TaskProgress};
 
 use crate::files::FileRegistry;
 use crate::jobs::{Job, JobState, Queue, Save, UserRequest};
+use crate::settings::Settings;
 
 /// O console diz que a tarefa não existe.
 pub const TASK_NOT_FOUND: u32 = 0x8099_0019;
@@ -74,31 +75,54 @@ pub trait Console: Send + Sync + 'static {
     ) -> impl Future<Output = Result<(), ConsoleError>> + Send;
 }
 
-/// Console real: nosso payload no PS4.
+/// Console real: nosso payload no PS4, no IP das configurações (lido a cada conversa: trocar o IP
+/// vale na hora e começa do zero o que se sabia do console anterior).
 pub struct Ps4Console {
-    ip: IpAddr,
+    settings: Arc<Settings>,
+    /// IP a que `client` e `policy` se referem.
+    seen_ip: parking_lot::Mutex<Option<IpAddr>>,
     client: tokio::sync::Mutex<Option<PayloadClient>>,
     /// Quando o payload pode ser enviado (T025): guarda o que já se viu deste console.
     policy: tokio::sync::Mutex<ResendPolicy>,
 }
 
 impl Ps4Console {
-    pub fn new(ip: IpAddr) -> Self {
+    pub fn new(settings: Arc<Settings>) -> Self {
         Self {
-            ip,
+            settings,
+            seen_ip: parking_lot::Mutex::new(None),
             client: tokio::sync::Mutex::new(None),
             policy: tokio::sync::Mutex::new(ResendPolicy::default()),
         }
     }
 
+    /// IP atual do console; se mudou, esquece o cliente e a política do anterior.
+    async fn ip(&self) -> Result<IpAddr, ConsoleError> {
+        let ip = self.settings.ps4_ip().ok_or_else(|| {
+            ConsoleError::offline("IP do PS4 não configurado: informe em Configurações")
+        })?;
+        let changed = {
+            let mut seen = self.seen_ip.lock();
+            let changed = *seen != Some(ip);
+            *seen = Some(ip);
+            changed
+        };
+        if changed {
+            *self.client.lock().await = None;
+            *self.policy.lock().await = ResendPolicy::default();
+        }
+        Ok(ip)
+    }
+
     /// Cliente do payload já rodando (sem enviar nada ao BinLoader).
     async fn client(&self) -> Result<PayloadClient, ConsoleError> {
+        let ip = self.ip().await?;
         let mut cached = self.client.lock().await;
         if let Some(c) = &*cached {
             return Ok(c.clone());
         }
         let wanted = pkg2ps4_ps4::binloader::PAYLOAD_VERSION.trim();
-        let found = PayloadClient::discover(self.ip).await;
+        let found = PayloadClient::discover(ip).await;
         let client = found
             .iter()
             .find(|(_, h)| h.version == wanted)
@@ -125,8 +149,9 @@ impl Console for Ps4Console {
         &self,
         report: &(dyn Fn(String) + Send + Sync),
     ) -> Result<(), ConsoleError> {
+        let ip = self.ip().await?;
         let mut policy = self.policy.lock().await;
-        let client = pkg2ps4_ps4::console::ensure_payload(self.ip, false, &mut policy, report)
+        let client = pkg2ps4_ps4::console::ensure_payload(ip, false, &mut policy, report)
             .await
             .map_err(|e| ConsoleError::offline(e.to_string()))?;
         *self.client.lock().await = Some(client);
@@ -134,7 +159,10 @@ impl Console for Ps4Console {
     }
 
     fn local_ip(&self) -> Result<IpAddr, ConsoleError> {
-        pkg2ps4_ps4::console::local_ip_towards(self.ip)
+        let ip = self.settings.ps4_ip().ok_or_else(|| {
+            ConsoleError::offline("IP do PS4 não configurado: informe em Configurações")
+        })?;
+        pkg2ps4_ps4::console::local_ip_towards(ip)
             .map_err(|e| ConsoleError::offline(format!("sem rota até o console: {e}")))
     }
 

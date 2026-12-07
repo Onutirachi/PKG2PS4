@@ -68,7 +68,10 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       no `snapshot`; reconexão própria da página. Conferido com servidor de teste e Edge headless por CDP:
       cair → "reconectando", voltar → reconecta e recarrega se a interface mudou; cliques reais em Tentar
       de novo e Tirar. Falta o uso com o console de verdade, no T060.)
-- [ ] T052 Configurações: IP do PS4, pastas, testar conexão, acesso pela rede com PIN.
+- [x] T052 Configurações: IP do PS4, pastas, testar conexão, acesso pela rede (sem PIN, decisão do usuário).
+      (`server::settings` + `settings.json`; `GET/POST /api/settings`, `POST /api/settings/test`; evento
+      SSE `settings`; filtro de acesso pela rede. Testado contra o console (.200: console, payload 0.2.1 e
+      FTP ok), da máquina Linux pela rede e com Edge headless por CDP.)
 - [ ] T053 Diálogo nativo "adicionar arquivos" (só no próprio PC).
 
 ## Fase 6 — Fechamento

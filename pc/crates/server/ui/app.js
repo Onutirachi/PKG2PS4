@@ -6,6 +6,7 @@ const S = {
   installed: { items: [], icons: {}, scanned_at: null, scanning: false, waiting_queue: false, error: null },
   library: { folders: [], files: [], items: [], scanned_at: null, scanning: false, progress: null },
   badges: {},
+  settings: { ps4_ip: null, remote_access: false, lan_url: null },
 };
 // Estado só da página.
 const UI = {
@@ -16,6 +17,9 @@ const UI = {
   ps4Search: '',
   sending: false,
   busy: new Set(), // ids da fila com uma ação a caminho do servidor
+  ipDirty: false, // o campo do IP tem algo digitado e não salvo
+  testing: false,
+  test: null, // último resultado de "Testar conexão"
 };
 
 const $ = (id) => document.getElementById(id);
@@ -432,7 +436,34 @@ function renderInstalled() {
 
 // ---------- Configurações ----------
 
+const CHECK_ICON = { ok: '✓', warn: '!', fail: '✕', skip: '–' };
+
 function renderConfig() {
+  const st = S.settings;
+  if (!UI.ipDirty && document.activeElement !== $('cfg-ip')) $('cfg-ip').value = st.ps4_ip || '';
+  $('cfg-test').disabled = UI.testing;
+  $('cfg-test').textContent = UI.testing ? 'Testando…' : 'Testar conexão';
+  const checks = $('cfg-checks');
+  if (UI.testing) {
+    checks.hidden = false;
+    checks.innerHTML = '<li class="wait">Conversando com o console; leva alguns segundos…</li>';
+  } else if (UI.test) {
+    const t = UI.test;
+    checks.hidden = false;
+    checks.innerHTML = [['Console', t.console], ['Payload', t.payload], ['FTP', t.ftp]]
+      .map(([name, c]) => `<li class="${esc(c.status)}"><span class="ic">${CHECK_ICON[c.status] || ''}</span>
+        <b>${name}</b><span class="t">${esc(c.text)}</span></li>`).join('')
+      + (t.ip !== st.ps4_ip ? `<li class="wait">Testado em ${esc(t.ip)}${st.ps4_ip ? ` (o salvo é ${esc(st.ps4_ip)})` : ' (ainda não salvo)'}.</li>` : '');
+  } else {
+    checks.hidden = true;
+  }
+  $('cfg-remote').checked = st.remote_access;
+  const lan = $('cfg-lanurl');
+  lan.hidden = !st.remote_access;
+  lan.innerHTML = st.lan_url
+    ? `No outro aparelho, abra <a href="${esc(st.lan_url)}">${esc(st.lan_url)}</a>`
+    : 'Não achei o endereço deste PC na rede.';
+
   const lib = S.library;
   $('cfg-folders').innerHTML = lib.folders.length
     ? lib.folders.map((f) => `<li><span class="p">${esc(f.path)}</span>
@@ -462,6 +493,7 @@ function draw() {
 }
 
 function renderCounts() {
+  $('noip').hidden = !CONN.live || !!S.settings.ps4_ip || UI.tab === 'config';
   $('count-biblioteca').textContent = S.library.items.filter((it) => !it.error).length || '';
   $('count-fila').textContent = S.jobs.filter((j) => !['done', 'failed', 'cancelled'].includes(j.state)).length || '';
   $('count-ps4').textContent = S.installed.items.length || '';
@@ -504,6 +536,23 @@ function setConn(cls, txt) {
   c.querySelector('.txt').textContent = txt;
 }
 
+// ---------- configurações ----------
+
+async function testConnection() {
+  if (UI.testing) return;
+  UI.testing = true;
+  draw();
+  try {
+    UI.test = await api('POST', '/api/settings/test', { ps4_ip: $('cfg-ip').value });
+  } catch (e) {
+    UI.test = null;
+    toast(e.message, true);
+  } finally {
+    UI.testing = false;
+    draw();
+  }
+}
+
 // ---------- ações da fila ----------
 
 async function jobAction(id, act) {
@@ -544,6 +593,10 @@ function onEvent(ev) {
       S.installed = ev.installed;
       S.library = ev.library;
       S.badges = ev.badges;
+      S.settings = ev.settings;
+      break;
+    case 'settings':
+      S.settings = ev.settings;
       break;
     case 'job': {
       const i = S.jobs.findIndex((j) => j.id === ev.job.id);
@@ -685,6 +738,25 @@ function bind() {
       if (r.added.length) { $('cfg-file').value = ''; toast('Arquivo adicionado.'); }
       else if (r.ignored.length) toast('Esse arquivo já está na biblioteca.');
     } catch (err) { toast(err.message, true); }
+  });
+  $('cfg-ip').addEventListener('input', () => { UI.ipDirty = true; });
+  $('cfg-ip-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const st = await api('POST', '/api/settings', { ps4_ip: $('cfg-ip').value });
+      S.settings = st;
+      UI.ipDirty = false;
+      toast('IP do PS4 salvo.');
+      testConnection();
+    } catch (err) { toast(err.message, true); }
+  });
+  $('cfg-test').addEventListener('click', testConnection);
+  $('cfg-remote').addEventListener('change', async (e) => {
+    const on = e.target.checked;
+    try {
+      S.settings = await api('POST', '/api/settings', { remote_access: on });
+    } catch (err) { toast(err.message, true); }
+    draw();
   });
   $('tab-config').addEventListener('click', async (e) => {
     const f = e.target.closest('[data-rmfolder]');

@@ -11,12 +11,12 @@ Atualizado: 2026-12-07 (-03:00)
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050, T051.
+- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T050–T052.
 - Payload 0.2.1 no console (12850): 4 threads, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
 - PC: `ps4::payload`, `ps4::errors`, `ps4::console`, `ps4::ftp`, `ps4::installed`, `server::files`,
-  `server::jobs`, `server::worker`, `server::installed`, `server::library`, `server::compare`, `server::api`, `server::ui` (página em `pc/crates/server/ui/`). CLI: `inspect`,
+  `server::jobs`, `server::worker`, `server::installed`, `server::library`, `server::compare`, `server::settings`, `server::api`, `server::ui` (página em `pc/crates/server/ui/`). CLI: `inspect`,
   `install`, `serve`, `library`, `installed`, `ftp`, `payload`.
 - **`pkg2ps4 serve` validado no console** (research §12): Crash completo (jogo 22,7 GB + patch + 2 DLCs) pela
   API em ~14 min, % do PC = % do console, payload vivo do início ao fim.
@@ -28,13 +28,21 @@ Atualizado: 2026-12-07 (-03:00)
   "console na rede" pela 12850 (RST), nunca pela 9090 (research §13).
 
 ## Próximo passo
+- T052 feito: Configurações com IP do PS4 salvo (`settings.json`; `serve --ip` opcional, se vier fica
+  salvo), "Testar conexão" (console, payload, FTP; **não toca no BinLoader**, o envio já é automático) e
+  acesso pela rede **sem PIN** (decisão sua): a 12870 escuta em todas as interfaces e o filtro
+  `settings::guard` só deixa outros aparelhos entrarem com o acesso ligado. Spec, Decisões 2026-12-07
+  (T052). Testado contra o console, da máquina Linux e no Edge headless.
+- **Próximo: T053** (diálogo nativo "adicionar arquivos", só para quem acessa do próprio PC: usar
+  `Peer` do `settings::guard`). Depois T031/T034 e o T060.
+- Linux: mandar o tar por um `ssh … "cat > /tmp/pc.tgz"` separado e só depois rodar o script com
+  `bash -s` (os dois no mesmo stdin = código não chega). Em `~/pkg2ps4-build/src/` fica o **conteúdo** de
+  `pc/` (extrair com `--strip-components=1`).
 - T051 feito: Fila com botões por estado (Pausar, Retomar, Cancelar com confirmação, Tirar, Tentar de novo),
   `POST /api/jobs/{id}/retry` (`Queue::retry`: zera o item, token de URL novo, volta ao grupo do Title ID
   ou ao fim). SSE com `ping` a cada 15 s e `ui` (hash da interface) no `snapshot`; a página reconecta
   sozinha (1–10 s, 40 s sem nada = perdida), mostra a faixa "Sem ligação…" e recarrega se o executável
   mudou. Spec, Decisões 2026-12-07 (T051).
-- **Próximo: T052** (Configurações: IP do PS4 salvo — hoje vem de `serve --ip` —, testar conexão: payload,
-  BinLoader, FTP; acesso pela rede com PIN). Depois T053 (diálogo nativo "adicionar arquivos").
 - Ainda não validado com você na tela real: abrir a interface e enviar algo de verdade (fica para o T060,
   ou antes se quiser).
 - Testes da interface sem janela: Edge headless com `--remote-debugging-port` e um script Node pelo CDP

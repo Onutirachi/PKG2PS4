@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use pkg2ps4_ps4::ftp::FtpClient;
+use pkg2ps4_ps4::ftp::{FTP_PORT, FtpClient};
 use pkg2ps4_ps4::installed::{InstalledItem, InstalledKind, MetaCache, PkgMeta};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
@@ -33,6 +33,7 @@ use tokio::time::Instant;
 
 use crate::icons;
 use crate::jobs::{Event, JobState, Queue, now_secs};
+use crate::settings::Settings;
 
 const STATE_VERSION: u32 = 1;
 /// Maior ícone aceito (o icon0.png do PS4 tem 512×512 e costuma ficar abaixo de 1 MB).
@@ -236,19 +237,25 @@ pub trait InstalledSource: Send + Sync + 'static {
     ) -> impl Future<Output = Vec<(String, Result<Vec<u8>, String>)>> + Send;
 }
 
-/// FTP do GoldHEN no console.
+/// FTP do GoldHEN no console do IP das configurações (lido a cada varredura).
 pub struct FtpSource {
-    pub addr: SocketAddr,
+    pub settings: Arc<Settings>,
+}
+
+impl FtpSource {
+    fn addr(&self) -> Option<SocketAddr> {
+        Some(SocketAddr::new(self.settings.ps4_ip()?, FTP_PORT))
+    }
 }
 
 impl InstalledSource for FtpSource {
     async fn scan(&self, cache: &mut MetaCache) -> Result<Vec<InstalledItem>, String> {
-        let mut ftp = FtpClient::connect(self.addr).await.map_err(|e| {
-            format!(
-                "o FTP do GoldHEN não respondeu (porta {}): {e}",
-                self.addr.port()
-            )
-        })?;
+        let addr = self
+            .addr()
+            .ok_or("IP do PS4 não configurado: informe em Configurações")?;
+        let mut ftp = FtpClient::connect(addr)
+            .await
+            .map_err(|e| format!("o FTP do GoldHEN não respondeu (porta {FTP_PORT}): {e}"))?;
         let result = pkg2ps4_ps4::installed::scan(&mut ftp, cache).await;
         ftp.quit().await;
         result.map_err(|e| format!("falha ao ler o console pelo FTP: {e}"))
@@ -260,7 +267,10 @@ impl InstalledSource for FtpSource {
         keep_going: impl Fn() -> bool + Send,
     ) -> Vec<(String, Result<Vec<u8>, String>)> {
         let mut out = Vec::new();
-        let Ok(mut ftp) = FtpClient::connect(self.addr).await else {
+        let Some(addr) = self.addr() else {
+            return out;
+        };
+        let Ok(mut ftp) = FtpClient::connect(addr).await else {
             return out;
         };
         for path in paths {
