@@ -56,6 +56,10 @@ pub struct InstalledItem {
     pub icon_path: Option<String>,
     /// Problema ao ler os metadados (o item aparece mesmo assim).
     pub error: Option<String>,
+    /// Jogo: Title IDs de outras edições cujas DLCs ele aceita (PARAM.SFO
+    /// `SERVICE_ID_ADDCONT_ADD_*`). `None` = ainda não lido (estado salvo por versão antiga).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addcont: Option<Vec<String>>,
 }
 
 /// Metadados de um .pkg instalado.
@@ -64,6 +68,8 @@ pub struct PkgMeta {
     pub content_id: String,
     pub title: Option<String>,
     pub version: Option<String>,
+    #[serde(default)]
+    pub addcont: Vec<String>,
 }
 
 /// Metadados já lidos, por caminho e tamanho, para uma nova varredura não reler tudo.
@@ -105,6 +111,7 @@ pub async fn read_pkg_meta(ftp: &mut FtpClient, path: &str) -> Result<PkgMeta, E
             .title(None)
             .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")),
         version: info.version().map(str::to_owned),
+        addcont: info.addcont_title_ids(),
     })
 }
 
@@ -230,9 +237,15 @@ pub async fn scan(
                 Err(e) => Err(e.to_string()),
             },
         };
-        let (content_id, title, version, error) = match meta {
-            Ok(m) => (Some(m.content_id), m.title, m.version, None),
-            Err(e) => (None, None, None, Some(e)),
+        let (content_id, title, version, addcont, error) = match meta {
+            Ok(m) => (
+                Some(m.content_id),
+                m.title,
+                m.version,
+                Some(m.addcont),
+                None,
+            ),
+            Err(e) => (None, None, None, None, Some(e)),
         };
         items.push(InstalledItem {
             kind: f.kind,
@@ -246,6 +259,7 @@ pub async fn scan(
             pkg_path: f.pkg_path,
             icon_path: f.icon_path,
             error,
+            addcont,
         });
     }
     // Some do cache o que não está mais no console.

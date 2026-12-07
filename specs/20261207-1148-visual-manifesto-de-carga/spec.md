@@ -78,5 +78,18 @@ outra edição ligada ao jogo pelo PARAM.SFO.
     base na biblioteca, mesmo não instalada, fica na lista principal (o Instalar tudo manda a base
     primeiro). No filtro Instalando nada é separado;
   - arquivos ilegíveis (erro de leitura), com o motivo e "Ilegível".
+- 2026-12-07 (T059): **DLC de outra edição**. O PARAM.SFO do jogo lista os Title IDs cujas DLCs ele aceita
+  (`SERVICE_ID_ADDCONT_ADD_1..7`, ex.: Spider-Man CUSA11995 → `EP9000-CUSA11993_00`; God of War Ragnarök
+  CUSA34390 → CUSA34386). Testado no console: a DLC CUSA11993 instala em `/user/addcont/CUSA11993/` e o
+  jogo CUSA11995 a reconhece. Regras:
+  - `PkgInfo::addcont_title_ids()`; vai em `LibraryItem.addcont` (jogo/atualização; cache da biblioteca
+    passou à versão 2 e é relido) e em `InstalledItem.addcont` (jogo instalado; `None` = lido por versão
+    antiga, relê uma vez);
+  - selo: jogo presente (instalado ou indo) conta como base também para os Title IDs que ele aceita
+    (`compare`); o aviso da fila usa o mesmo vínculo vindo do jogo instalado (`base_title_ids`). Limite:
+    o aviso da fila não vê o vínculo de um jogo que só está na fila (o selo vê);
+  - página: arquivo de Title ID aceito por um jogo e sem jogo base próprio entra no grupo desse jogo,
+    com "feita para CUSA…" na linha; na aba No PS4, a DLC instalada também vai para o grupo do jogo.
+    Uma primeira versão ligava pela pasta e foi descartada (frágil).
 - 2026-12-07 (T059): faixa de envio sem sombra, no mesmo tom do menu lateral. Sem envio em andamento ela
   mostra só "N falha(s)" / "N esperando a vez", sem frase; sem envio nem falha, não aparece.

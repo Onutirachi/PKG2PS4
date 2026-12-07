@@ -147,6 +147,36 @@ impl PkgInfo {
         }
     }
 
+    /// Title IDs de outras edições cujas DLCs este jogo aceita (`SERVICE_ID_ADDCONT_ADD_1..7`, como
+    /// "EP9000-CUSA11993_00" → "CUSA11993"). O próprio Title ID fica de fora.
+    pub fn addcont_title_ids(&self) -> Vec<String> {
+        let Some(sfo) = self.sfo.as_ref() else {
+            return Vec::new();
+        };
+        let own = self.title_id();
+        let mut out: Vec<String> = Vec::new();
+        for n in 1..=7 {
+            let Some(service) = sfo.text(&format!("SERVICE_ID_ADDCONT_ADD_{n}")) else {
+                continue;
+            };
+            // "XX0000-CUSA11993_00": o Title ID vem entre o hífen e o sublinhado.
+            let Some(tid) = service
+                .split_once('-')
+                .map(|(_, rest)| rest.split('_').next().unwrap_or(rest))
+            else {
+                continue;
+            };
+            let b = tid.as_bytes();
+            let valid = b.len() == 9
+                && b[..4].iter().all(u8::is_ascii_uppercase)
+                && b[4..].iter().all(u8::is_ascii_digit);
+            if valid && Some(tid) != own && !out.iter().any(|t| t == tid) {
+                out.push(tid.to_owned());
+            }
+        }
+        out
+    }
+
     /// Firmware mínimo (SYSTEM_VER), como "5.05".
     pub fn required_firmware(&self) -> Option<String> {
         let v = self.sfo.as_ref()?.int("SYSTEM_VER")?;
@@ -303,6 +333,26 @@ mod tests {
             .text("VERSION", "01.00")
             .int("SYSTEM_VER", 0x0505_0000)
             .build()
+    }
+
+    #[test]
+    fn addcont_of_other_editions() {
+        // Como o Spider-Man CUSA11995, que aceita as DLCs do CUSA11993.
+        let sfo = SfoBuilder::new()
+            .text("TITLE_ID", "CUSA11995")
+            .text("CONTENT_ID", "EP9000-CUSA11995_00-MARVELSSPIDERMAN")
+            .text("CATEGORY", "gd")
+            .text("SERVICE_ID_ADDCONT_ADD_1", "")
+            .text("SERVICE_ID_ADDCONT_ADD_2", "EP9000-CUSA11993_00")
+            .text("SERVICE_ID_ADDCONT_ADD_3", "EP9000-CUSA11995_00")
+            .text("SERVICE_ID_ADDCONT_ADD_4", "lixo")
+            .text("SERVICE_ID_ADDCONT_ADD_5", "EP9000-CUSA11993_00")
+            .build();
+        let pkg = PkgBuilder::new("EP9000-CUSA11995_00-MARVELSSPIDERMAN")
+            .sfo(sfo)
+            .build();
+        let info = read_info(&mut Cursor::new(&pkg)).unwrap();
+        assert_eq!(info.addcont_title_ids(), vec!["CUSA11993".to_owned()]);
     }
 
     #[test]

@@ -65,12 +65,15 @@ pub struct InstalledState {
 }
 
 impl InstalledState {
-    /// Title IDs com o jogo base instalado.
+    /// Title IDs com o jogo base instalado, mais os das outras edições cujas DLCs esses jogos aceitam
+    /// (para a DLC de outra edição, o jogo instalado conta como base).
     pub fn base_title_ids(&self) -> impl Iterator<Item = String> + '_ {
         self.items
             .iter()
             .filter(|i| i.kind == InstalledKind::Game)
-            .map(|i| i.title_id.clone())
+            .flat_map(|i| {
+                std::iter::once(i.title_id.clone()).chain(i.addcont.iter().flatten().cloned())
+            })
     }
 
     /// Metadados já lidos, para a próxima varredura não reler os .pkg que não mudaram.
@@ -78,10 +81,15 @@ impl InstalledState {
         self.items
             .iter()
             .filter_map(|i| {
+                // Jogo lido por versão antiga (sem `addcont`): relê.
+                if i.kind == InstalledKind::Game && i.addcont.is_none() {
+                    return None;
+                }
                 let meta = PkgMeta {
                     content_id: i.content_id.clone()?,
                     title: i.title.clone(),
                     version: i.version.clone(),
+                    addcont: i.addcont.clone().unwrap_or_default(),
                 };
                 Some((i.pkg_path.clone(), (i.size, meta)))
             })
@@ -455,6 +463,7 @@ mod tests {
             pkg_path: format!("/user/app/{tid}/app.pkg"),
             icon_path: None,
             error: None,
+            addcont: Some(Vec::new()),
         }
     }
 

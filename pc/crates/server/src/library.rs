@@ -25,7 +25,8 @@ use tokio::sync::{Notify, watch};
 use crate::icons;
 use crate::jobs::{Role, clean_title, now_secs};
 
-const STATE_VERSION: u32 = 1;
+/// 2: itens ganharam `addcont` (cache da versão 1 é relido).
+const STATE_VERSION: u32 = 2;
 /// Uma página que se conecta só dispara varredura se a última for mais velha que isto.
 pub const PAGE_STALE_AFTER: Duration = Duration::from_secs(30);
 /// Intervalo mínimo entre duas publicações do progresso da varredura.
@@ -58,6 +59,10 @@ pub struct LibraryItem {
     pub icon: Option<String>,
     /// Arquivo que não pôde ser lido (o item aparece com o erro).
     pub error: Option<String>,
+    /// Jogo/atualização: Title IDs de outras edições cujas DLCs ele aceita (PARAM.SFO
+    /// `SERVICE_ID_ADDCONT_ADD_*`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addcont: Vec<String>,
 }
 
 /// Uma pasta cadastrada e o resultado da última varredura dela.
@@ -230,11 +235,15 @@ impl Library {
                     scanned_at: f.scanned_at,
                     ..LibraryState::default()
                 };
-                let cache = f
-                    .entries
-                    .into_iter()
-                    .map(|e| (e.item.path.clone(), e))
-                    .collect();
+                // Cache de versão antiga não tem os campos novos: tudo é relido na próxima varredura.
+                let cache = if f.version < STATE_VERSION {
+                    HashMap::new()
+                } else {
+                    f.entries
+                        .into_iter()
+                        .map(|e| (e.item.path.clone(), e))
+                        .collect()
+                };
                 (state, cache)
             }
             None => (LibraryState::default(), HashMap::new()),
@@ -626,6 +635,7 @@ fn error_item(path: &Path, stamp: Option<&Stamp>, error: String) -> LibraryItem 
         required_firmware: None,
         icon: None,
         error: Some(error),
+        addcont: Vec::new(),
     }
 }
 
@@ -660,6 +670,7 @@ fn read_entry(path: &Path, icons: &Path) -> CacheEntry {
                     required_firmware: info.required_firmware(),
                     icon,
                     error: None,
+                    addcont: info.addcont_title_ids(),
                 },
                 stamps: stamps.unwrap_or_default(),
             }

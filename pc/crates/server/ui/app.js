@@ -20,6 +20,7 @@ const UI = {
   picking: false,
   ipDirty: false, // o campo do IP tem algo digitado e não salvo
   testing: false,
+  hosts: new Map(), // arquivo de outra edição → Title ID do jogo que o aceita (hostLinks)
   othersOpen: false, // "Outros arquivos" aberto (a lista é redesenhada a cada mudança)
   test: null, // último resultado de "Testar conexão"
   allPaths: [], // o que o "Instalar tudo" do topo mandaria agora
@@ -231,6 +232,37 @@ function installSet(items, jobs) {
 
 const openJob = (j) => (j && !FINISHED.has(j.state) ? j : null);
 
+// ---------- jogo base de outra edição ----------
+
+// Title IDs com jogo base em algum lugar: biblioteca, PS4 ou indo para o PS4 (falho/cancelado não conta).
+function titlesWithBase(libItems) {
+  return new Set([
+    ...libItems.filter((it) => it.role === 'base').map((it) => it.title_id),
+    ...S.installed.items.filter((it) => it.kind === 'game').map((it) => it.title_id),
+    ...S.jobs.filter((j) => j.role === 'base' && j.state !== 'failed' && j.state !== 'cancelled').map((j) => j.title_id),
+  ]);
+}
+
+// Jogos que aceitam DLC de outra edição: o PARAM.SFO do jogo lista os Title IDs aceitos
+// (SERVICE_ID_ADDCONT_ADD_*, campo `addcont`; ex.: Spider-Man CUSA11995 aceita CUSA11993). Um
+// arquivo desses Title IDs sem jogo base próprio entra no grupo do jogo que o aceita.
+// byPath: arquivo → Title ID do jogo; byTid: Title ID aceito → Title ID do jogo (aba No PS4).
+function hostLinks(libItems) {
+  const withBase = titlesWithBase(libItems);
+  const byTid = new Map();
+  const accept = (game, others) => {
+    for (const t of others || []) if (t !== game && !byTid.has(t)) byTid.set(t, game);
+  };
+  for (const it of S.installed.items) if (it.kind === 'game') accept(it.title_id, it.addcont);
+  for (const it of libItems) if (it.title_id && (it.role === 'base' || it.role === 'patch')) accept(it.title_id, it.addcont);
+  const byPath = new Map();
+  for (const it of libItems) {
+    if (!it.title_id || it.role === 'base' || withBase.has(it.title_id) || !byTid.has(it.title_id)) continue;
+    byPath.set(it.path, byTid.get(it.title_id));
+  }
+  return { withBase, byPath, byTid };
+}
+
 // ---------- Biblioteca ----------
 
 function libMatches(it, q, job) {
@@ -270,7 +302,8 @@ function statusHtml(it) {
     case 'update': return `<span class="st mark none"${v ? ` title="No PS4: v${esc(v)}"` : ''}>Não instalado</span>`;
     case 'installed': return '<span class="st mark ok">Instalado</span>';
     case 'older': return `<span class="st mark ok" title="O PS4 tem uma versão mais nova${v ? ` (v${esc(v)})` : ''}">Instalado</span>`;
-    case 'base_missing': return '<span class="st mark warn" title="O jogo base não está no PS4 nem na fila">Base ausente</span>';
+    case 'base_missing':
+      return '<span class="st mark warn" title="O jogo base não está no PS4 nem na fila">Base ausente</span>';
     default: return '';
   }
 }
@@ -325,8 +358,11 @@ function jobActionsHtml(j) {
 }
 
 function libRow(it, job) {
-  const sub = [baseName(it.path), fmtSize(it.size), it.parts > 1 ? `${it.parts} partes` : '', it.required_firmware ? `firmware ${it.required_firmware}+` : '']
+  const sub = [UI.hosts.has(it.path) ? `feita para ${it.title_id}` : '', baseName(it.path), it.parts > 1 ? `${it.parts} partes` : '']
     .filter(Boolean).join(' · ');
+  // Tamanho e firmware mínimo numa coluna própria, como a situação.
+  const facts = `<div class="facts"><span class="size">${esc(fmtSize(it.size))}</span>`
+    + `<span class="fw"${it.required_firmware ? ` title="Firmware mínimo do PS4">FW ${esc(it.required_firmware)}` : '>'}</span></div>`;
   let state;
   let actions;
   let detail = '';
@@ -351,6 +387,7 @@ function libRow(it, job) {
   return `<li class="row" title="${esc(it.path)}"${job ? ` data-jobrow="${esc(job.id)}" data-sig="${esc(jobSig(job))}"` : ''}>
     <div class="name">${fileLine(it.role || 'other', it.title || baseName(it.path), it.version)}
       <div class="sub">${esc(sub)}</div>${detail}</div>
+    ${facts}
     <div class="state">${state}</div>
     <div class="actions">${actions}</div>
   </li>`;
@@ -411,16 +448,14 @@ function renderLibrary() {
   // Title IDs sem jogo base em lugar nenhum (biblioteca, PS4 ou indo para o PS4): esses arquivos não
   // têm como ser instalados e vão para "Outros arquivos", fora da lista principal. No filtro
   // Instalando, tudo fica na lista.
-  const withBase = new Set([
-    ...all.filter((it) => it.role === 'base').map((it) => it.title_id),
-    ...S.installed.items.filter((it) => it.kind === 'game').map((it) => it.title_id),
-    ...S.jobs.filter((j) => j.role === 'base' && j.state !== 'failed' && j.state !== 'cancelled').map((j) => j.title_id),
-  ]);
-  const baseless = (it) => UI.libFilter !== 'active' && !!it.title_id && !withBase.has(it.title_id) && !jobs.get(it.path);
+  const links = hostLinks(all);
+  UI.hosts = links.byPath;
+  const baseless = (it) => UI.libFilter !== 'active' && !!it.title_id && !links.withBase.has(it.title_id)
+    && !UI.hosts.has(it.path) && !jobs.get(it.path);
   const matched = all.filter((it) => libMatches(it, q, jobs.get(it.path)));
   const visible = matched.filter((it) => !baseless(it));
   const others = matched.filter(baseless);
-  const groups = groupBy(visible, (it) => it.title_id || `?${it.id}`);
+  const groups = groupBy(visible, (it) => UI.hosts.get(it.path) || it.title_id || `?${it.id}`);
   const queuePos = new Map(S.jobs.map((j, i) => [j.path, i]));
   const blocks = [...groups.entries()].map(([tid, items]) => {
     const real = tid.startsWith('?') ? null : tid;
@@ -444,7 +479,7 @@ function renderLibrary() {
     const iv = g.tid && versions.get(g.tid);
     const size = set.reduce((n, it) => n + (it.size || 0), 0);
     const live = g.items.some((it) => { const j = jobs.get(it.path); return j && (ACTIVE.has(j.state) || j.state === 'paused'); });
-    const label = [g.nameless ? 'jogo base fora da biblioteca e do PS4' : g.tid, iv ? `${fmtVersion(iv.version) || 'instalado'} no PS4` : '', plural(g.items.length, 'pacote', 'pacotes')].filter(Boolean);
+    const label = [g.nameless ? 'jogo base fora da biblioteca e do PS4' : g.tid, iv ? `${fmtVersion(iv.version) || 'instalado'} no PS4` : '', plural(g.items.length, 'pacote', 'pacotes'), fmtSize(g.items.reduce((n, it) => n + (it.size || 0), 0))].filter(Boolean);
     return `<article class="game${live ? ' live' : ''}">
       ${coverHtml(g.icon, g.title)}
       <div class="game-body">
@@ -581,7 +616,10 @@ function renderInstalled() {
   }
   const q = UI.ps4Search.trim().toLowerCase();
   const visible = inst.items.filter((it) => !q || `${it.title || ''} ${it.title_id} ${it.content_id || ''}`.toLowerCase().includes(q));
-  const groups = groupBy(visible, (it) => it.title_id);
+  const hostOf = hostLinks(S.library.items.filter((it) => !it.error)).byTid;
+  const gameTids = new Set(inst.items.filter((it) => it.kind === 'game').map((it) => it.title_id));
+  const groupTid = (it) => (!gameTids.has(it.title_id) && hostOf.get(it.title_id)) || it.title_id;
+  const groups = groupBy(visible, groupTid);
   const versions = installedVersions();
   const blocks = [...groups.entries()].map(([tid, items]) => {
     const inf = info.get(tid) || {};
@@ -596,7 +634,7 @@ function renderInstalled() {
   }
   list.innerHTML = blocks.map((g) => {
     const iv = versions.get(g.tid);
-    const label = [g.tid, iv?.version ? fmtVersion(iv.version) : '', plural(g.items.length, 'pacote', 'pacotes')].filter(Boolean);
+    const label = [g.tid, iv?.version ? fmtVersion(iv.version) : '', plural(g.items.length, 'pacote', 'pacotes'), fmtSize(g.items.reduce((n, it) => n + (it.size || 0), 0))].filter(Boolean);
     return `<article class="game">
     ${coverHtml(g.icon, g.title)}
     <div class="game-body"><div class="game-head"><h3>${esc(g.title)}</h3></div>

@@ -66,7 +66,12 @@ struct Present<'a> {
 }
 
 impl<'a> Present<'a> {
-    fn new(installed: &'a [InstalledItem], scanned_at: u64, jobs: &'a [Job]) -> Self {
+    fn new(
+        installed: &'a [InstalledItem],
+        scanned_at: u64,
+        jobs: &'a [Job],
+        library: &'a [LibraryItem],
+    ) -> Self {
         let mut p = Self {
             games: Vec::new(),
             patches: Vec::new(),
@@ -112,6 +117,26 @@ impl<'a> Present<'a> {
                     p.dlcs.push((&j.content_id, version));
                 }
                 _ => {}
+            }
+        }
+        // Jogo presente aceita DLC de outras edições (SERVICE_ID_ADDCONT_ADD_*): para essas DLCs, ele
+        // conta como jogo base. O vínculo vem do jogo instalado ou do PKG do jogo/atualização no PC.
+        let mut aliases: Vec<(&'a str, &'a str)> = Vec::new();
+        for i in installed.iter().filter(|i| i.kind == InstalledKind::Game) {
+            for t in i.addcont.iter().flatten() {
+                aliases.push((&i.title_id, t));
+            }
+        }
+        for it in library.iter().filter(|it| it.role != Role::Dlc) {
+            if let Some(g) = it.title_id.as_deref() {
+                for t in &it.addcont {
+                    aliases.push((g, t));
+                }
+            }
+        }
+        for (game, other) in aliases {
+            if p.bases.contains(game) {
+                p.bases.insert(other);
             }
         }
         p
@@ -185,7 +210,7 @@ fn status_of(item: &LibraryItem, present: &Present<'_>) -> (Option<Badge>, Optio
 pub fn badges(library: &[LibraryItem], installed: &InstalledState, jobs: &[Job]) -> Badges {
     let present = installed
         .scanned_at
-        .map(|at| Present::new(&installed.items, at, jobs));
+        .map(|at| Present::new(&installed.items, at, jobs, library));
     library
         .iter()
         .map(|item| {
@@ -231,6 +256,7 @@ mod tests {
             required_firmware: None,
             icon: None,
             error: None,
+            addcont: Vec::new(),
         }
     }
 
@@ -247,6 +273,7 @@ mod tests {
             pkg_path: String::new(),
             icon_path: None,
             error: None,
+            addcont: None,
         }
     }
 
@@ -266,6 +293,36 @@ mod tests {
     const A_CID: &str = "EP0001-CUSA00001_00-GAME000000000000";
     const A_DLC: &str = "EP0001-CUSA00001_00-DLC0000000000001";
     const B: &str = "CUSA00002";
+
+    #[test]
+    fn dlc_of_other_edition_counts_the_game_that_accepts_it() {
+        // Spider-Man CUSA11995 aceita as DLCs do CUSA11993 (SERVICE_ID_ADDCONT_ADD_2).
+        let other_dlc = lib(
+            "other-dlc",
+            Role::Dlc,
+            B,
+            "EP0001-CUSA00002_00-DLC0000000000001",
+            "01.00",
+        );
+        let mut game_pc = lib("game", Role::Base, A, A_CID, "01.00");
+        game_pc.addcont = vec![B.to_owned()];
+
+        // Sem o jogo em lugar nenhum: base ausente.
+        let none = state(Vec::new());
+        let b = badges(&[game_pc.clone(), other_dlc.clone()], &none, &[]);
+        assert_eq!(badge(&b, "other-dlc"), Some(Badge::BaseMissing));
+
+        // Jogo instalado e o vínculo vindo do PKG do PC.
+        let installed = state(vec![inst(InstalledKind::Game, A, A_CID, "01.00")]);
+        let b = badges(&[game_pc, other_dlc.clone()], &installed, &[]);
+        assert_eq!(badge(&b, "other-dlc"), Some(Badge::New));
+
+        // Só o jogo instalado (sem o PKG no PC): o vínculo vem do instalado.
+        let mut game_ps4 = inst(InstalledKind::Game, A, A_CID, "01.00");
+        game_ps4.addcont = Some(vec![B.to_owned()]);
+        let b = badges(&[other_dlc], &state(vec![game_ps4]), &[]);
+        assert_eq!(badge(&b, "other-dlc"), Some(Badge::New));
+    }
 
     #[test]
     fn versions_compare_by_number() {

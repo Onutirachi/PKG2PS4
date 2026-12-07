@@ -1004,6 +1004,7 @@ mod tests {
                 pkg_path: "/user/app/CUSA00001/app.pkg".to_owned(),
                 icon_path: None,
                 error: None,
+                addcont: None,
             });
         });
         let ev = read_events(&mut resp, 2).await;

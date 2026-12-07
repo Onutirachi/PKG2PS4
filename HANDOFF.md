@@ -44,7 +44,8 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   marcador lateral, faixa de envio no pé da página (saiu o cartão do menu), `/?demo` simula envios sem
   o console, endereços em inglês (`#library`, `#settings`, `#installing`), selo BASE, nome do jogo
   nunca de DLC, sem a palavra "fila" na tela, "Outros arquivos" (sem jogo base + ilegíveis) no fim
-  da Biblioteca. Usuário ainda vai olhar e pode pedir mais ajustes.
+  da Biblioteca, barra de progresso grossa, DLC de outra edição ligada ao jogo pelo PARAM.SFO
+  (`SERVICE_ID_ADDCONT_ADD_*`; Spider-Man e God of War Ragnarök). Usuário ainda pode pedir ajustes.
 - **Próximo: T056** (pt-BR + inglês: idioma do navegador, troca nas Configurações guardada no navegador).
   Os textos estão espalhados em `app.js`/`index.html`; o servidor também manda textos em português
   (erros, `kind` como "DLC (licença)", que a página usa para reconhecer DLC só licença: trocar por um
