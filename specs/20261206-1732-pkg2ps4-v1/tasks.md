@@ -38,9 +38,6 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [x] T033 Consulta de progresso no console (1 s) + progresso do lado do PC; eventos SSE.
       (`server::api` + `pkg2ps4 serve`; testado com SSE real e fumaça no Linux.)
 - [ ] T034 Manifesto JSON para PKG dividido. `[PS4]` para validar.
-- [ ] T035 DLC só licença (tipo AL) recusada com 0x80990004 pelo registro por URL: testar cópia por FTP para
-      o console + instalação pelo caminho local (`sceBgftServiceIntDownloadRegisterTaskByStorageEx`).
-      `[PS4]` (caso real: Shadow of the Colossus LifeSword, CUSA08809).
 
 ## Fase 4 — Biblioteca e instalado
 - [x] T040 Pastas da biblioteca: varredura, cache de metadados e ícones, atualização incremental.
@@ -78,16 +75,10 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [x] T053 Diálogo nativo "adicionar arquivos" (só no próprio PC).
       (`server::dialog` com `rfd` + `POST /api/library/pick`, botões só no próprio PC; a janela em primeiro
       plano é a dona do diálogo, que assim abre na frente do navegador. Validado pelo usuário no Windows.)
-- [ ] T055 Redesenho (spec, Decisões 2026-12-07): menu lateral, sem aba Fila (progresso e ações na
-      Biblioteca, filtro Instalando), Instalar tudo / Instalar por item com regras de bloqueio, título e
-      selos de tipo, etiqueta de versão, estilo CapturaX com azul PlayStation, só escuro. Fila sem
-      duplicados: o mesmo arquivo esperando/instalando é ignorado; falho/cancelado volta pelo retry.
-- [ ] T056 Interface em pt-BR e inglês (idioma do navegador, troca nas Configurações).
-- [ ] T057 Revisão de design (skill design-critique) depois do T055/T056 e ajustes.
 
 ## Fase 6 — Fechamento
 - [ ] T060 Teste de aceite completo (critérios 1–6 da spec). `[PS4]`
 - [ ] T061 README, build de release (Windows e Linux), ícone do executável.
 - [ ] T062 Rodar a suíte de testes e um teste de fumaça do executável no Linux (WSL).
 
-Tarefas das mini-specs: [payload-reenvio](../20261207-0931-payload-reenvio/tasks.md), [fila-por-title-id](../20261207-0931-fila-por-title-id/tasks.md), [descoberta-ps4](../20261207-1103-descoberta-ps4/tasks.md).
+Tarefas das mini-specs: [payload-reenvio](../20261207-0931-payload-reenvio/tasks.md), [fila-por-title-id](../20261207-0931-fila-por-title-id/tasks.md), [descoberta-ps4](../20261207-1103-descoberta-ps4/tasks.md), [redesenho-interface](../20261207-1136-redesenho-interface/tasks.md), [idiomas-pt-en](../20261207-1136-idiomas-pt-en/tasks.md), [revisao-design](../20261207-1136-revisao-design/tasks.md), [dlc-so-licenca](../20261207-1136-dlc-so-licenca/tasks.md).
