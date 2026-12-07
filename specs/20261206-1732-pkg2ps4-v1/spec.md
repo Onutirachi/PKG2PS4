@@ -180,6 +180,25 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   `installed_version` e `job_id` (item da fila não terminado com o mesmo arquivo). API: `GET
   /api/library/badges` (mapa id → selo); `snapshot` traz `badges`; evento SSE `badges` só quando algum selo
   mudou, logo depois do evento que causou a mudança. Validado com a biblioteca real × console (research §16).
+- 2026-12-07 (T050): interface em `pc/crates/server/ui/` (`index.html`, `app.css`, `app.js`, `icon.svg`),
+  embutida com `include_str!` e servida em `/` pela mesma porta da API, com `Cache-Control: no-cache`. Tema
+  escuro no estilo do PS4. Um bloco por Title ID com ícone e nome: o nome e o ícone vêm do jogo base da
+  biblioteca, senão do update, senão do jogo instalado, senão da DLC. Nas linhas, jogo e update mostram
+  "Versão X" (o nome do jogo já está no bloco) e DLC mostra o nome dela. Biblioteca e No PS4 em ordem
+  alfabética; a Fila na ordem da fila, juntando itens seguidos do mesmo Title ID. Biblioteca: busca, filtros
+  (todos / não instalados / atualizações / instalados), seleção por linha ou "marcar tudo" do bloco, "Enviar
+  para o PS4" (`POST /api/jobs`); item que já está na fila não é selecionável e mostra "Na fila"; arquivos
+  com problema ficam numa seção recolhida no fim. Configurações (por ora): pastas e avulsos digitando o
+  caminho; IP, PIN e testar conexão ficam para o T052. A Fila do T050 só mostra estado e progresso; ações e
+  reconexão são do T051. Só a aba visível é redesenhada a cada evento.
+- 2026-12-07 (T050): ícones do instalado baixados pela própria varredura do console (mesma tarefa, então
+  nunca com a fila ocupada), logo depois de uma varredura que deu certo, numa conexão FTP à parte. Cache em
+  `installed-icons/` na pasta de dados, nomeado pelo hash do conteúdo como os da biblioteca; `icons` no
+  estado do instalado (caminho no console → nome + carimbo) e no `installed.json`. Carimbo = versões dos
+  itens que usam o ícone: instalar um update muda o carimbo e o ícone é baixado de novo. Ícone que nenhum
+  item usa sai do mapa e do disco. Se a fila começar um item no meio, para; o resto fica para a próxima
+  varredura. Servidos em `/api/installed/icons/<nome>.png` com cache imutável. Console de teste: 13
+  ícones distintos para 28 itens.
 - 2026-12-07: arquivo de download em andamento tem mensagem própria: início zerado (pré-alocado) →
   "arquivo ainda vazio no início"; menor que o tamanho do cabeçalho e sem nome `_0` → "arquivo
   incompleto". "PKG dividido incompleto" só para `_0` com partes faltando.

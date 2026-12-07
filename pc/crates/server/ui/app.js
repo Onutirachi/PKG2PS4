@@ -1,0 +1,606 @@
+'use strict';
+
+// Estado vindo do servidor: primeiro o `snapshot`, depois as mudanças (SSE em /api/events).
+const S = {
+  jobs: [],
+  installed: { items: [], icons: {}, scanned_at: null, scanning: false, waiting_queue: false, error: null },
+  library: { folders: [], files: [], items: [], scanned_at: null, scanning: false, progress: null },
+  badges: {},
+};
+// Estado só da página.
+const UI = {
+  tab: 'biblioteca',
+  selected: new Set(), // ids da biblioteca
+  libFilter: 'all',
+  libSearch: '',
+  ps4Search: '',
+  sending: false,
+};
+
+const $ = (id) => document.getElementById(id);
+
+// ---------- formatação ----------
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmtSize(n) {
+  if (!n) return '0 B';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return n.toLocaleString('pt-BR', { maximumFractionDigits: i >= 3 ? 2 : (i ? 1 : 0) }) + ' ' + u[i];
+}
+
+function fmtAgo(secs) {
+  if (!secs) return '';
+  const d = Math.max(0, Date.now() / 1000 - secs);
+  if (d < 60) return 'agora há pouco';
+  if (d < 3600) return `há ${Math.floor(d / 60)} min`;
+  if (d < 86400) return `há ${Math.floor(d / 3600)} h`;
+  return `em ${new Date(secs * 1000).toLocaleDateString('pt-BR')}`;
+}
+
+function fmtRest(sec) {
+  if (!sec) return '';
+  if (sec < 60) return `${sec} s`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+function fmtVersion(v) {
+  return v ? `v${v}` : '';
+}
+
+function baseName(p) {
+  return String(p).split(/[\\/]/).pop();
+}
+
+function plural(n, one, many) {
+  return `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`;
+}
+
+const ROLE_LABEL = { base: 'Jogo', patch: 'Atualização', dlc: 'DLC', other: 'Outro' };
+const ROLE_ORDER = { base: 0, patch: 1, dlc: 2, other: 3 };
+const INSTALLED_ROLE = { game: 'base', patch: 'patch', dlc: 'dlc' };
+
+const STATE_LABEL = {
+  queued: 'na fila',
+  preparing: 'preparando o console',
+  sending: 'enviando ao console',
+  transferring: 'transferindo',
+  installing: 'instalando',
+  done: 'concluído',
+  failed: 'falhou',
+  paused: 'pausado',
+  cancelled: 'cancelado',
+};
+const ACTIVE = new Set(['preparing', 'sending', 'transferring', 'installing']);
+
+function badgeHtml(st) {
+  if (!st || !st.badge) return '';
+  const v = st.installed_version;
+  switch (st.badge) {
+    case 'new': return '<span class="badge new">Novo</span>';
+    case 'installed': return '<span class="badge installed">Instalado</span>';
+    case 'update': return `<span class="badge update" title="${v ? 'Instalada: v' + esc(v) : 'Não há atualização instalada'}">Atualiza${v ? ' · instalada v' + esc(v) : ''}</span>`;
+    case 'older': return `<span class="badge older" title="O PKG é mais antigo que o instalado">Instalada mais nova${v ? ' (v' + esc(v) + ')' : ''}</span>`;
+    case 'base_missing': return '<span class="badge base_missing" title="Instale o jogo base antes">Jogo base ausente</span>';
+    default: return '';
+  }
+}
+
+function coverHtml(src, title) {
+  if (src) return `<div class="cover"><img src="${esc(src)}" alt="" loading="lazy"></div>`;
+  const words = String(title || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+  const ini = (words[0]?.[0] || '?') + (words[1]?.[0] || '');
+  return `<div class="cover"><span class="initials">${esc(ini.toUpperCase())}</span></div>`;
+}
+
+// Jogo e update dizem a versão (o nome do jogo já está no bloco); DLC diz o nome dela.
+function rowName(role, title, version) {
+  if (role === 'base' || role === 'patch') return version ? `Versão ${version}` : ROLE_LABEL[role];
+  return title;
+}
+
+const libIcon = (name) => (name ? `/api/library/icons/${name}.png` : null);
+
+function installedIcon(item) {
+  const ref = item.icon_path && S.installed.icons?.[item.icon_path];
+  return ref ? `/api/installed/icons/${ref.name}.png` : null;
+}
+
+// ---------- informações por Title ID (nome e ícone do jogo) ----------
+
+// Nome e ícone do jogo: o jogo base vence, depois o update; o instalado completa o que falta.
+function titleInfo() {
+  const info = new Map();
+  const put = (tid, rank, title, icon) => {
+    if (!tid) return;
+    const cur = info.get(tid) || { title: null, icon: null, tRank: 9, iRank: 9 };
+    if (title && rank < cur.tRank) { cur.title = title; cur.tRank = rank; }
+    if (icon && rank < cur.iRank) { cur.icon = icon; cur.iRank = rank; }
+    info.set(tid, cur);
+  };
+  for (const it of S.library.items) {
+    if (it.error) continue;
+    const rank = { base: 0, patch: 1, dlc: 5, other: 6 }[it.role] ?? 6;
+    put(it.title_id, rank, it.title, libIcon(it.icon));
+  }
+  for (const it of S.installed.items) {
+    const rank = { game: 2, patch: 3, dlc: 7 }[it.kind] ?? 7;
+    put(it.title_id, rank, it.title, installedIcon(it));
+  }
+  return info;
+}
+
+function groupBy(items, keyOf) {
+  const groups = new Map();
+  for (const it of items) {
+    const k = keyOf(it);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(it);
+  }
+  return groups;
+}
+
+// ---------- Biblioteca ----------
+
+function libMatches(it, q) {
+  if (q) {
+    const hay = `${it.title || ''} ${it.title_id || ''} ${it.content_id || ''} ${baseName(it.path)}`.toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  const b = S.badges[it.id]?.badge;
+  switch (UI.libFilter) {
+    case 'new': return b === 'new' || b === 'base_missing';
+    case 'update': return b === 'update';
+    case 'installed': return b === 'installed' || b === 'older';
+    default: return true;
+  }
+}
+
+function selectable(it) {
+  return !it.error && !S.badges[it.id]?.job_id;
+}
+
+function libRow(it) {
+  const st = S.badges[it.id];
+  const job = st?.job_id ? S.jobs.find((j) => j.id === st.job_id) : null;
+  const can = selectable(it);
+  const sel = can && UI.selected.has(it.id);
+  const role = it.role || 'other';
+  const name = rowName(role, it.title || baseName(it.path), it.version);
+  const sub = [baseName(it.path), it.parts > 1 ? `${it.parts} partes` : '', it.required_firmware ? `firmware ${it.required_firmware}+` : '']
+    .filter(Boolean).join(' · ');
+  const tags = [badgeHtml(st)];
+  if (job) {
+    const st = job.state === 'queued' ? '' : ` · ${STATE_LABEL[job.state] || job.state}`;
+    tags.push(`<span class="badge queued">Na fila${esc(st)}</span>`);
+  }
+  return `<li class="row${can ? ' pick' : ''}${sel ? ' sel' : ''}" data-id="${esc(it.id)}" title="${esc(it.path)}">
+    <input type="checkbox" ${sel ? 'checked' : ''} ${can ? '' : 'disabled'} tabindex="-1">
+    <div class="name"><span class="kind ${role}">${esc(ROLE_LABEL[role])}</span><b>${esc(name)}</b>
+      <div class="sub">${esc(sub)}</div></div>
+    <div class="meta">${role === 'dlc' || role === 'other' ? esc(fmtVersion(it.version)) + '<br>' : ''}${esc(fmtSize(it.size))}</div>
+    <div class="tags">${tags.join('')}</div>
+  </li>`;
+}
+
+function renderLibrary() {
+  const lib = S.library;
+  const info = titleInfo();
+  const q = UI.libSearch.trim().toLowerCase();
+
+  // Seleção: só o que ainda existe e pode ser enviado.
+  const byId = new Map(lib.items.map((it) => [it.id, it]));
+  for (const id of UI.selected) {
+    const it = byId.get(id);
+    if (!it || !selectable(it)) UI.selected.delete(id);
+  }
+
+  const good = lib.items.filter((it) => !it.error);
+  const bad = lib.items.filter((it) => it.error);
+
+  // Situação da varredura.
+  let status;
+  if (lib.scanning) {
+    status = lib.progress ? `Lendo os PKGs… ${lib.progress.done} de ${lib.progress.total}` : 'Procurando PKGs…';
+  } else if (lib.scanned_at) {
+    status = `${plural(good.length, 'PKG', 'PKGs')} · atualizada ${fmtAgo(lib.scanned_at)}`;
+  } else {
+    status = '';
+  }
+  if (!S.installed.scanned_at) status += (status ? ' · ' : '') + 'sem leitura do console ainda (selos aparecem depois)';
+  $('lib-status').textContent = status;
+  $('lib-scan').disabled = lib.scanning;
+
+  const list = $('lib-list');
+  if (!lib.folders.length && !lib.files.length) {
+    list.innerHTML = `<div class="empty"><b>Nenhuma pasta cadastrada</b>
+      Cadastre as pastas com seus PKGs em <a href="#config">Configurações</a>.</div>`;
+    renderSelbar(byId);
+    return;
+  }
+
+  const visible = good.filter((it) => libMatches(it, q));
+  const groups = groupBy(visible, (it) => it.title_id || `?${it.id}`);
+  const blocks = [...groups.entries()].map(([tid, items]) => {
+    const real = tid.startsWith('?') ? null : tid;
+    const inf = (real && info.get(real)) || {};
+    const title = inf.title || items[0].title || baseName(items[0].path);
+    items.sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || (a.title || '').localeCompare(b.title || '', 'pt-BR'));
+    return { tid: real, title, icon: inf.icon, items };
+  });
+  blocks.sort((a, b) => a.title.localeCompare(b.title, 'pt-BR', { sensitivity: 'base' }));
+
+  let html = blocks.map((g) => {
+    const pickable = g.items.filter(selectable);
+    const allSel = pickable.length > 0 && pickable.every((it) => UI.selected.has(it.id));
+    return `<article class="game">
+      ${coverHtml(g.icon, g.title)}
+      <div>
+        <div class="game-head"><h3>${esc(g.title)}</h3><span class="tid">${esc(g.tid || '')}</span><span class="spacer"></span>
+          ${pickable.length ? `<button class="btn small ghost" data-selgroup="${esc(pickable.map((i) => i.id).join(','))}">${allSel ? 'Desmarcar' : 'Marcar tudo'}</button>` : ''}
+        </div>
+        <ul class="rows">${g.items.map(libRow).join('')}</ul>
+      </div>
+    </article>`;
+  }).join('');
+
+  if (!blocks.length) {
+    html = good.length
+      ? '<div class="empty"><b>Nada encontrado</b>Nenhum PKG combina com a busca ou o filtro.</div>'
+      : (lib.scanning ? '<div class="empty"><b>Lendo as pastas…</b></div>' : '<div class="empty"><b>Nenhum PKG encontrado</b>As pastas cadastradas não têm arquivos .pkg.</div>');
+  }
+  if (bad.length) {
+    html += `<details class="problems"><summary>${plural(bad.length, 'arquivo com problema', 'arquivos com problema')}</summary>
+      <ul class="rows">${bad.map((it) => `<li class="row err" title="${esc(it.path)}"><span></span>
+        <div class="name"><b>${esc(baseName(it.path))}</b><div class="sub">${esc(it.error)}</div></div>
+        <div class="meta">${esc(fmtSize(it.size))}</div><div></div></li>`).join('')}</ul></details>`;
+  }
+  list.innerHTML = html;
+  renderSelbar(byId);
+}
+
+function renderSelbar(byId) {
+  const n = UI.selected.size;
+  $('lib-selbar').hidden = n === 0;
+  if (!n) return;
+  let size = 0;
+  for (const id of UI.selected) size += byId.get(id)?.size || 0;
+  $('lib-seltext').textContent = `${plural(n, 'PKG selecionado', 'PKGs selecionados')} · ${fmtSize(size)}`;
+  $('lib-send').disabled = UI.sending;
+}
+
+async function sendSelected() {
+  const byId = new Map(S.library.items.map((it) => [it.id, it]));
+  const paths = [...UI.selected].map((id) => byId.get(id)?.path).filter(Boolean);
+  if (!paths.length) return;
+  UI.sending = true;
+  renderSelbar(byId);
+  try {
+    const r = await api('POST', '/api/jobs', { paths });
+    UI.selected.clear();
+    if (r.added.length) toast(`${plural(r.added.length, 'item adicionado', 'itens adicionados')} à fila.`);
+    for (const e of r.errors) toast(`${baseName(e.path)}: ${e.error}`, true);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    UI.sending = false;
+    renderLibrary();
+  }
+}
+
+// ---------- Fila ----------
+
+function jobRow(j) {
+  const role = j.role || 'other';
+  const name = rowName(role, j.title, j.version);
+  const pct = j.state === 'done' ? 100 : Math.max(0, Math.min(100, j.progress?.percent || 0));
+  const cls = j.state === 'done' ? 'done' : j.state === 'failed' ? 'failed' : ACTIVE.has(j.state) ? 'active' : '';
+  const bits = [STATE_LABEL[j.state] || j.state];
+  if (j.state === 'transferring' || j.state === 'installing' || j.state === 'paused') {
+    bits.push(`${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
+  }
+  if (j.state === 'transferring' && j.progress?.speed) bits.push(`${fmtSize(j.progress.speed)}/s`);
+  if (j.state === 'transferring' && j.progress?.rest_sec) bits.push(`falta ${fmtRest(j.progress.rest_sec)}`);
+  const sub = [role === 'dlc' ? fmtVersion(j.version) : '', fmtSize(j.size), baseName(j.path)].filter(Boolean).join(' · ');
+  const step = (ACTIVE.has(j.state) || j.state === 'queued') && j.step !== STATE_LABEL[j.state] ? j.step : '';
+  const detail = j.error || step || '';
+  return `<li class="row job" title="${esc(j.path)}">
+    <div class="name"><span class="kind ${role}">${esc(ROLE_LABEL[role])}</span><b>${esc(name)}</b>
+      ${j.base_missing ? '<span class="badge base_missing">Jogo base ausente</span>' : ''}
+      <div class="sub">${esc(sub)}</div>
+      ${detail ? `<div class="sub" ${j.error ? 'style="color:var(--red)"' : ''}>${esc(detail)}</div>` : ''}</div>
+    <div><div class="jobstate ${cls}">${esc(bits.join(' · '))}</div>
+      <div class="bar ${cls}"><i style="width:${pct}%"></i></div></div>
+  </li>`;
+}
+
+function renderQueue() {
+  const jobs = S.jobs;
+  const info = titleInfo();
+  const pending = jobs.filter((j) => !['done', 'failed', 'cancelled'].includes(j.state)).length;
+  const finished = jobs.length - pending;
+  $('queue-status').textContent = jobs.length
+    ? `${plural(pending, 'item pendente', 'itens pendentes')}${finished ? ` · ${plural(finished, 'terminado', 'terminados')}` : ''}`
+    : '';
+  $('queue-clear').disabled = finished === 0;
+
+  if (!jobs.length) {
+    $('queue-list').innerHTML = '<div class="empty"><b>A fila está vazia</b>Marque PKGs na <a href="#biblioteca">Biblioteca</a> e envie para o PS4.</div>';
+    return;
+  }
+  // Blocos seguidos do mesmo Title ID, na ordem da fila.
+  const blocks = [];
+  for (const j of jobs) {
+    const last = blocks[blocks.length - 1];
+    if (last && j.title_id && last.tid === j.title_id) last.jobs.push(j);
+    else blocks.push({ tid: j.title_id, jobs: [j] });
+  }
+  $('queue-list').innerHTML = blocks.map((b) => {
+    const inf = (b.tid && info.get(b.tid)) || {};
+    const title = inf.title || b.jobs[0].title;
+    return `<article class="game">
+      ${coverHtml(inf.icon, title)}
+      <div><div class="game-head"><h3>${esc(title)}</h3><span class="tid">${esc(b.tid || '')}</span></div>
+      <ul class="rows">${b.jobs.map(jobRow).join('')}</ul></div>
+    </article>`;
+  }).join('');
+}
+
+// ---------- No PS4 ----------
+
+function renderInstalled() {
+  const inst = S.installed;
+  const info = titleInfo();
+
+  const parts = [];
+  if (inst.scanning) parts.push('Lendo o console…');
+  else if (inst.waiting_queue) parts.push('Leitura do console esperando a fila liberar');
+  if (inst.scanned_at) parts.push(`${plural(inst.items.length, 'item', 'itens')} · lido ${fmtAgo(inst.scanned_at)}`);
+  $('ps4-status').innerHTML = esc(parts.join(' · ')) + (inst.error ? `${parts.length ? ' · ' : ''}<span class="err">${esc(inst.error)}</span>` : '');
+  $('ps4-scan').disabled = inst.scanning;
+
+  const list = $('ps4-list');
+  if (!inst.scanned_at) {
+    list.innerHTML = `<div class="empty"><b>${inst.scanning ? 'Lendo o console…' : 'O console ainda não foi lido'}</b>
+      A lista vem do FTP do GoldHEN (porta 2121). Deixe o PS4 ligado, com o GoldHEN carregado.</div>`;
+    return;
+  }
+  if (!inst.items.length) {
+    list.innerHTML = '<div class="empty"><b>Nada instalado</b>Nenhum jogo, update ou DLC foi encontrado no console.</div>';
+    return;
+  }
+  const q = UI.ps4Search.trim().toLowerCase();
+  const visible = inst.items.filter((it) => !q || `${it.title || ''} ${it.title_id} ${it.content_id || ''}`.toLowerCase().includes(q));
+  const groups = groupBy(visible, (it) => it.title_id);
+  const blocks = [...groups.entries()].map(([tid, items]) => {
+    const inf = info.get(tid) || {};
+    items.sort((a, b) => ROLE_ORDER[INSTALLED_ROLE[a.kind]] - ROLE_ORDER[INSTALLED_ROLE[b.kind]] || (a.title || '').localeCompare(b.title || '', 'pt-BR'));
+    const game = items.find((i) => i.kind === 'game');
+    return { tid, title: game?.title || inf.title || tid, icon: (game && installedIcon(game)) || inf.icon, items };
+  });
+  blocks.sort((a, b) => a.title.localeCompare(b.title, 'pt-BR', { sensitivity: 'base' }));
+  if (!blocks.length) {
+    list.innerHTML = '<div class="empty"><b>Nada encontrado</b>Nenhum item combina com a busca.</div>';
+    return;
+  }
+  list.innerHTML = blocks.map((g) => `<article class="game">
+    ${coverHtml(g.icon, g.title)}
+    <div><div class="game-head"><h3>${esc(g.title)}</h3><span class="tid">${esc(g.tid)}</span></div>
+    <ul class="rows">${g.items.map((it) => {
+      const role = INSTALLED_ROLE[it.kind] || 'other';
+      const name = rowName(role, it.title || it.dlc_label || 'DLC', it.version);
+      const sub = it.error || it.content_id || it.pkg_path;
+      return `<li class="row${it.error ? ' err' : ''}" title="${esc(it.pkg_path)}"><span></span>
+        <div class="name"><span class="kind ${role}">${esc(ROLE_LABEL[role])}</span><b>${esc(name)}</b>
+          <div class="sub">${esc(sub)}</div></div>
+        <div class="meta">${role === 'dlc' || role === 'other' ? esc(fmtVersion(it.version)) + '<br>' : ''}${esc(fmtSize(it.size))}</div>
+        <div class="tags"><span class="badge storage">${it.storage === 'external' ? 'HD externo' : 'Interno'}</span></div>
+      </li>`;
+    }).join('')}</ul></div>
+  </article>`).join('');
+}
+
+// ---------- Configurações ----------
+
+function renderConfig() {
+  const lib = S.library;
+  $('cfg-folders').innerHTML = lib.folders.length
+    ? lib.folders.map((f) => `<li><span class="p">${esc(f.path)}</span>
+        <span class="n${f.error ? ' err' : ''}">${f.error ? esc(f.error) : f.count == null ? '' : esc(plural(f.count, 'PKG', 'PKGs'))}</span>
+        <button class="btn small ghost" data-rmfolder="${esc(f.path)}">Remover</button></li>`).join('')
+    : '<li class="none">Nenhuma pasta cadastrada.</li>';
+  const errs = new Map(lib.items.filter((i) => i.error).map((i) => [i.path, i.error]));
+  $('cfg-files').innerHTML = lib.files.length
+    ? lib.files.map((p) => `<li><span class="p">${esc(p)}</span>
+        ${errs.has(p) ? `<span class="n err">${esc(errs.get(p))}</span>` : ''}
+        <button class="btn small ghost" data-rmfile="${esc(p)}">Remover</button></li>`).join('')
+    : '<li class="none">Nenhum arquivo avulso.</li>';
+}
+
+// ---------- desenho ----------
+
+let drawQueued = false;
+function draw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => {
+    drawQueued = false;
+    renderCounts();
+    // Só a aba visível: o progresso da fila chega a cada segundo.
+    ({ biblioteca: renderLibrary, fila: renderQueue, ps4: renderInstalled, config: renderConfig })[UI.tab]();
+  });
+}
+
+function renderCounts() {
+  $('count-biblioteca').textContent = S.library.items.filter((it) => !it.error).length || '';
+  $('count-fila').textContent = S.jobs.filter((j) => !['done', 'failed', 'cancelled'].includes(j.state)).length || '';
+  $('count-ps4').textContent = S.installed.items.length || '';
+}
+
+function showTab(tab) {
+  if (!['biblioteca', 'fila', 'ps4', 'config'].includes(tab)) tab = 'biblioteca';
+  UI.tab = tab;
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  for (const s of document.querySelectorAll('.tab')) s.hidden = s.id !== `tab-${tab}`;
+  draw();
+}
+
+// ---------- servidor ----------
+
+async function api(method, url, body) {
+  const r = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* corpo não é JSON */ }
+  if (!r.ok) throw new Error(data?.error || `erro ${r.status}`);
+  return data;
+}
+
+function toast(msg, err = false) {
+  const el = document.createElement('div');
+  el.className = `toast${err ? ' err' : ''}`;
+  el.textContent = msg;
+  $('toasts').append(el);
+  setTimeout(() => el.remove(), err ? 8000 : 4000);
+}
+
+function setConn(cls, txt) {
+  const c = $('conn');
+  c.className = `conn ${cls}`;
+  c.querySelector('.txt').textContent = txt;
+}
+
+function onEvent(ev) {
+  switch (ev.type) {
+    case 'snapshot':
+      S.jobs = ev.jobs;
+      S.installed = ev.installed;
+      S.library = ev.library;
+      S.badges = ev.badges;
+      break;
+    case 'job': {
+      const i = S.jobs.findIndex((j) => j.id === ev.job.id);
+      if (i >= 0) S.jobs[i] = ev.job; else S.jobs.push(ev.job);
+      break;
+    }
+    case 'removed':
+      S.jobs = S.jobs.filter((j) => j.id !== ev.id);
+      break;
+    case 'order': {
+      const pos = new Map(ev.ids.map((id, i) => [id, i]));
+      S.jobs.sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
+      break;
+    }
+    case 'installed':
+      S.installed = ev.installed;
+      break;
+    case 'library': {
+      const items = ev.library.items ?? S.library.items;
+      S.library = { ...ev.library, items };
+      break;
+    }
+    case 'badges':
+      S.badges = ev.badges;
+      break;
+    default:
+      return;
+  }
+  draw();
+}
+
+function connect() {
+  const es = new EventSource('/api/events');
+  es.onopen = () => setConn('ok', 'conectado');
+  es.onmessage = (m) => {
+    try { onEvent(JSON.parse(m.data)); } catch (e) { console.error(e); }
+  };
+  // O navegador reconecta sozinho; a conexão nova começa com outro `snapshot`.
+  es.onerror = () => setConn('down', 'sem ligação com o servidor; tentando de novo…');
+}
+
+// ---------- ações ----------
+
+function bind() {
+  for (const b of document.querySelectorAll('.tabs button')) {
+    b.addEventListener('click', () => { location.hash = b.dataset.tab; });
+  }
+  window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+
+  $('lib-search').addEventListener('input', (e) => { UI.libSearch = e.target.value; renderLibrary(); });
+  $('ps4-search').addEventListener('input', (e) => { UI.ps4Search = e.target.value; renderInstalled(); });
+  $('lib-filter').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-filter]');
+    if (!b) return;
+    UI.libFilter = b.dataset.filter;
+    for (const x of $('lib-filter').children) x.classList.toggle('on', x === b);
+    renderLibrary();
+  });
+
+  $('lib-list').addEventListener('click', (e) => {
+    const grp = e.target.closest('[data-selgroup]');
+    if (grp) {
+      const ids = grp.dataset.selgroup.split(',');
+      const all = ids.every((id) => UI.selected.has(id));
+      for (const id of ids) all ? UI.selected.delete(id) : UI.selected.add(id);
+      renderLibrary();
+      return;
+    }
+    const row = e.target.closest('.row.pick');
+    if (!row) return;
+    const id = row.dataset.id;
+    UI.selected.has(id) ? UI.selected.delete(id) : UI.selected.add(id);
+    renderLibrary();
+  });
+  $('lib-send').addEventListener('click', sendSelected);
+  $('lib-clearsel').addEventListener('click', () => { UI.selected.clear(); renderLibrary(); });
+  $('lib-scan').addEventListener('click', () => api('POST', '/api/library/scan').catch((e) => toast(e.message, true)));
+  $('ps4-scan').addEventListener('click', () => api('POST', '/api/installed/scan').catch((e) => toast(e.message, true)));
+  $('queue-clear').addEventListener('click', () => api('POST', '/api/jobs/clear').catch((e) => toast(e.message, true)));
+
+  $('cfg-folder-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const path = $('cfg-folder').value.trim();
+    if (!path) return;
+    try {
+      await api('POST', '/api/library/folders', { path });
+      $('cfg-folder').value = '';
+      toast('Pasta adicionada; lendo os PKGs.');
+    } catch (err) { toast(err.message, true); }
+  });
+  $('cfg-file-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const path = $('cfg-file').value.trim();
+    if (!path) return;
+    try {
+      const r = await api('POST', '/api/library/files', { paths: [path] });
+      for (const x of r.errors) toast(`${baseName(x.path)}: ${x.error}`, true);
+      if (r.added.length) { $('cfg-file').value = ''; toast('Arquivo adicionado.'); }
+      else if (r.ignored.length) toast('Esse arquivo já está na biblioteca.');
+    } catch (err) { toast(err.message, true); }
+  });
+  $('tab-config').addEventListener('click', async (e) => {
+    const f = e.target.closest('[data-rmfolder]');
+    const p = e.target.closest('[data-rmfile]');
+    try {
+      if (f) await api('POST', '/api/library/folders/remove', { path: f.dataset.rmfolder });
+      if (p) await api('POST', '/api/library/files/remove', { paths: [p.dataset.rmfile] });
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // "há N min" envelhece sozinho.
+  setInterval(draw, 30000);
+}
+
+bind();
+showTab(location.hash.slice(1));
+connect();

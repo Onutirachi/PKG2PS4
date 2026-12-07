@@ -9,8 +9,14 @@
 //! O último resultado fica em disco, para a aba "No PS4" e o aviso "jogo base ausente" já valerem ao
 //! abrir com o console desligado. Depois de cada varredura, os Title IDs com jogo base instalado vão
 //! para [`Queue::set_installed_bases`].
+//!
+//! Ícones (T050): depois de uma varredura que deu certo, a mesma tarefa baixa pelo FTP os ícones que
+//! ainda não estão no cache (`installed-icons/` na pasta de dados, nomeados pelo hash do conteúdo,
+//! como os da biblioteca). Cada ícone do console guarda um carimbo com as versões dos itens que o
+//! usam: instalar um update (que pode trocar o ícone em `appmeta`) muda o carimbo e o ícone é baixado
+//! de novo. Para no meio se a fila começar um item; o que faltou fica para a próxima varredura.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -25,9 +31,21 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use crate::icons;
 use crate::jobs::{Event, JobState, Queue, now_secs};
 
 const STATE_VERSION: u32 = 1;
+/// Maior ícone aceito (o icon0.png do PS4 tem 512×512 e costuma ficar abaixo de 1 MB).
+const MAX_ICON: usize = 4 * 1024 * 1024;
+
+/// Ícone do console já baixado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IconRef {
+    /// Nome no cache (servido em `/api/installed/icons/<nome>.png`).
+    pub name: String,
+    /// Versões dos itens que usam o ícone quando foi baixado; se mudar, baixa de novo.
+    pub stamp: String,
+}
 
 /// Estado mostrado na interface.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -41,6 +59,8 @@ pub struct InstalledState {
     pub waiting_queue: bool,
     /// Erro da última tentativa (os itens continuam os da última que deu certo).
     pub error: Option<String>,
+    /// Ícones já baixados, pelo caminho no console ([`InstalledItem::icon_path`]).
+    pub icons: BTreeMap<String, IconRef>,
 }
 
 impl InstalledState {
@@ -66,6 +86,25 @@ impl InstalledState {
             })
             .collect()
     }
+
+    /// Carimbo de cada ícone usado pelos itens: as versões dos itens que o usam.
+    fn icon_stamps(&self) -> BTreeMap<String, String> {
+        let mut out: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        for i in &self.items {
+            if let Some(p) = &i.icon_path {
+                out.entry(p.clone())
+                    .or_default()
+                    .push(i.version.as_deref().unwrap_or("?"));
+            }
+        }
+        out.into_iter()
+            .map(|(p, mut v)| {
+                v.sort_unstable();
+                v.dedup();
+                (p, v.join(","))
+            })
+            .collect()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -73,6 +112,8 @@ struct StateFile {
     version: u32,
     scanned_at: Option<u64>,
     items: Vec<InstalledItem>,
+    #[serde(default)]
+    icons: BTreeMap<String, IconRef>,
 }
 
 /// Estado do instalado, compartilhado entre a varredura, a API e os eventos.
@@ -81,21 +122,25 @@ pub struct Installed {
     requested: AtomicBool,
     wake: Notify,
     path: Option<PathBuf>,
+    /// Pasta dos ícones; `None` (testes) não baixa ícones.
+    icons: Option<PathBuf>,
 }
 
 impl Installed {
     /// Só em memória (testes).
     pub fn in_memory() -> Self {
-        Self::with_state(None, InstalledState::default())
+        Self::with_state(None, None, InstalledState::default())
     }
 
-    /// Abre o último resultado salvo em `path`; arquivo ausente ou ilegível começa vazio.
-    pub fn open(path: &Path) -> Self {
+    /// Abre o último resultado salvo em `path`; arquivo ausente ou ilegível começa vazio. Os ícones
+    /// do console ficam em `icons`.
+    pub fn open(path: &Path, icons: &Path) -> Self {
         let state = match std::fs::read(path) {
             Ok(data) => match serde_json::from_slice::<StateFile>(&data) {
                 Ok(f) => InstalledState {
                     items: f.items,
                     scanned_at: f.scanned_at,
+                    icons: f.icons,
                     ..InstalledState::default()
                 },
                 Err(e) => {
@@ -105,16 +150,22 @@ impl Installed {
             },
             Err(_) => InstalledState::default(),
         };
-        Self::with_state(Some(path.to_owned()), state)
+        Self::with_state(Some(path.to_owned()), Some(icons.to_owned()), state)
     }
 
-    fn with_state(path: Option<PathBuf>, state: InstalledState) -> Self {
+    fn with_state(path: Option<PathBuf>, icons: Option<PathBuf>, state: InstalledState) -> Self {
         Self {
             state: watch::channel(state).0,
             requested: AtomicBool::new(false),
             wake: Notify::new(),
             path,
+            icons,
         }
+    }
+
+    /// Arquivo do ícone pelo nome publicado em [`IconRef::name`] (com ou sem `.png`).
+    pub fn icon_path(&self, name: &str) -> Option<PathBuf> {
+        icons::find(self.icons.as_deref()?, name)
     }
 
     pub fn state(&self) -> InstalledState {
@@ -152,6 +203,7 @@ impl Installed {
                 version: STATE_VERSION,
                 scanned_at: s.scanned_at,
                 items: s.items.clone(),
+                icons: s.icons.clone(),
             })
         };
         let result = data.map_err(std::io::Error::other).and_then(|data| {
@@ -174,6 +226,14 @@ pub trait InstalledSource: Send + Sync + 'static {
         &self,
         cache: &mut MetaCache,
     ) -> impl Future<Output = Result<Vec<InstalledItem>, String>> + Send;
+
+    /// Lê arquivos pequenos do console (ícones), na ordem pedida. Para ao primeiro erro de conexão;
+    /// `keep_going` é consultado antes de cada arquivo.
+    fn fetch(
+        &self,
+        paths: Vec<String>,
+        keep_going: impl Fn() -> bool + Send,
+    ) -> impl Future<Output = Vec<(String, Result<Vec<u8>, String>)>> + Send;
 }
 
 /// FTP do GoldHEN no console.
@@ -192,6 +252,39 @@ impl InstalledSource for FtpSource {
         let result = pkg2ps4_ps4::installed::scan(&mut ftp, cache).await;
         ftp.quit().await;
         result.map_err(|e| format!("falha ao ler o console pelo FTP: {e}"))
+    }
+
+    async fn fetch(
+        &self,
+        paths: Vec<String>,
+        keep_going: impl Fn() -> bool + Send,
+    ) -> Vec<(String, Result<Vec<u8>, String>)> {
+        let mut out = Vec::new();
+        let Ok(mut ftp) = FtpClient::connect(self.addr).await else {
+            return out;
+        };
+        for path in paths {
+            if !keep_going() {
+                break;
+            }
+            let r = ftp.read_all(&path, MAX_ICON + 1).await;
+            let stop = matches!(&r, Err(e) if !e.is_not_found());
+            out.push((
+                path,
+                r.map_err(|e| e.to_string()).and_then(|data| {
+                    if data.len() > MAX_ICON {
+                        Err("ícone grande demais".to_owned())
+                    } else {
+                        Ok(data)
+                    }
+                }),
+            ));
+            if stop {
+                break;
+            }
+        }
+        ftp.quit().await;
+        out
     }
 }
 
@@ -214,6 +307,47 @@ impl Default for ScanConfig {
 
 fn queue_busy(queue: &Queue) -> bool {
     queue.list().iter().any(|j| j.state.is_active())
+}
+
+/// Baixa os ícones que faltam ou mudaram e esquece os que nenhum item usa.
+async fn update_icons<S: InstalledSource>(installed: &Installed, queue: &Queue, source: &S) {
+    let Some(dir) = installed.icons.clone() else {
+        return;
+    };
+    let state = installed.state();
+    let stamps = state.icon_stamps();
+    let missing: Vec<String> = stamps
+        .iter()
+        .filter(|(path, stamp)| {
+            state
+                .icons
+                .get(*path)
+                .is_none_or(|r| r.stamp != **stamp || icons::find(&dir, &r.name).is_none())
+        })
+        .map(|(path, _)| path.clone())
+        .collect();
+    let fetched = if missing.is_empty() {
+        Vec::new()
+    } else {
+        source.fetch(missing, || !queue_busy(queue)).await
+    };
+    let mut stored = Vec::new();
+    for (path, result) in fetched {
+        match result.and_then(|png| icons::store(&dir, &png).map_err(|e| e.to_string())) {
+            Ok(name) => stored.push((path, name)),
+            Err(e) => tracing::debug!("ícone {path}: {e}"),
+        }
+    }
+    installed.update(|s| {
+        for (path, name) in stored {
+            let stamp = stamps.get(&path).cloned().unwrap_or_default();
+            s.icons.insert(path, IconRef { name, stamp });
+        }
+        s.icons.retain(|path, _| stamps.contains_key(path));
+    });
+    let state = installed.state();
+    let used: HashSet<&str> = state.icons.values().map(|r| r.name.as_str()).collect();
+    icons::remove_unused(&dir, &used);
 }
 
 /// Roda para sempre: varre quando pedido e a fila deixa.
@@ -261,8 +395,9 @@ pub async fn run_scanner<S: InstalledSource>(
                 }
             });
             if ok {
-                installed.save();
                 queue.set_installed_bases(installed.state().base_title_ids());
+                update_icons(&installed, &queue, &source).await;
+                installed.save();
                 due = Instant::now() + config.refresh_every;
             } else {
                 due = Instant::now() + config.retry_after;
@@ -313,17 +448,50 @@ mod tests {
         }
     }
 
+    /// Fila e id de um item.
+    type QueuedJob = (Arc<Queue>, String);
+
     /// Fonte simulada: devolve o que estiver em `next` e conta as varreduras.
     #[derive(Clone)]
     struct Fake {
         next: Arc<Mutex<Result<Vec<InstalledItem>, String>>>,
         scans: Arc<Mutex<Vec<usize>>>,
+        /// Arquivos do console (ícones) e os caminhos pedidos.
+        files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+        fetched: Arc<Mutex<Vec<String>>>,
+        /// Põe este item da fila para transferir depois do primeiro arquivo lido.
+        start_after_first: Arc<Mutex<Option<QueuedJob>>>,
     }
 
     impl InstalledSource for Fake {
         async fn scan(&self, cache: &mut MetaCache) -> Result<Vec<InstalledItem>, String> {
             self.scans.lock().push(cache.len());
             self.next.lock().clone()
+        }
+
+        async fn fetch(
+            &self,
+            paths: Vec<String>,
+            keep_going: impl Fn() -> bool + Send,
+        ) -> Vec<(String, Result<Vec<u8>, String>)> {
+            let mut out = Vec::new();
+            for p in paths {
+                if !keep_going() {
+                    break;
+                }
+                self.fetched.lock().push(p.clone());
+                let r = self
+                    .files
+                    .lock()
+                    .get(&p)
+                    .cloned()
+                    .ok_or_else(|| "não existe".to_owned());
+                out.push((p, r));
+                if let Some((q, id)) = self.start_after_first.lock().take() {
+                    q.update(&id, Save::Now, |j| j.state = JobState::Transferring);
+                }
+            }
+            out
         }
     }
 
@@ -332,6 +500,9 @@ mod tests {
             Self {
                 next: Arc::new(Mutex::new(Ok(items))),
                 scans: Arc::default(),
+                files: Arc::default(),
+                fetched: Arc::default(),
+                start_after_first: Arc::default(),
             }
         }
         fn count(&self) -> usize {
@@ -445,7 +616,7 @@ mod tests {
         let path = dir.path().join("installed.json");
         let q = Arc::new(Queue::in_memory());
         {
-            let installed = Arc::new(Installed::open(&path));
+            let installed = Arc::new(Installed::open(&path, &dir.path().join("icons")));
             let fake = Fake::returning(vec![
                 item(InstalledKind::Game, "CUSA00001"),
                 item(InstalledKind::Patch, "CUSA00002"),
@@ -453,7 +624,7 @@ mod tests {
             spawn(&installed, &q, &fake, slow());
             wait_for(|| installed.state().scanned_at.is_some()).await;
         }
-        let reopened = Installed::open(&path);
+        let reopened = Installed::open(&path, &dir.path().join("icons"));
         let s = reopened.state();
         assert_eq!(s.items.len(), 2);
         assert!(s.scanned_at.is_some());
@@ -469,5 +640,100 @@ mod tests {
         wait_for(|| fake.count() == 1).await;
         assert_eq!(fake.scans.lock()[0], 2);
         assert!(!q2.get(&id).unwrap().base_missing);
+    }
+
+    #[tokio::test]
+    async fn icons_are_cached_and_refetched_when_version_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let icons_dir = dir.path().join("icons");
+        let q = Arc::new(Queue::in_memory());
+        let installed = Arc::new(Installed::open(
+            &dir.path().join("installed.json"),
+            &icons_dir,
+        ));
+        let icon = "/user/appmeta/CUSA00001/icon0.png";
+        let mut game = item(InstalledKind::Game, "CUSA00001");
+        game.icon_path = Some(icon.into());
+        let mut dlc = item(InstalledKind::Dlc, "CUSA00001");
+        dlc.icon_path = Some("/user/addcont/CUSA00001/X/icon0.png".into()); // não existe
+        let fake = Fake::returning(vec![game.clone(), dlc]);
+        fake.files.lock().insert(icon.into(), b"png-1".to_vec());
+        spawn(&installed, &q, &fake, slow());
+        wait_for(|| installed.state().icons.contains_key(icon)).await;
+        let first = installed.state().icons[icon].clone();
+        assert_eq!(first.stamp, "01.00");
+        let file = installed.icon_path(&first.name).expect("ícone no cache");
+        assert_eq!(std::fs::read(file).unwrap(), b"png-1");
+        assert_eq!(fake.fetched.lock().len(), 2);
+
+        // Mesma varredura de novo: nada a baixar além do que não existe.
+        installed.request_scan();
+        wait_for(|| fake.count() == 2).await;
+        wait_for(|| !installed.state().scanning).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(fake.fetched.lock().len(), 3, "{:?}", fake.fetched.lock());
+
+        // Update instalado: o carimbo muda e o ícone (novo) é baixado de novo; o velho sai do cache.
+        let mut patch = item(InstalledKind::Patch, "CUSA00001");
+        patch.version = Some("01.05".into());
+        patch.icon_path = Some(icon.into());
+        *fake.next.lock() = Ok(vec![game, patch]);
+        fake.files.lock().insert(icon.into(), b"png-2".to_vec());
+        installed.request_scan();
+        wait_for(|| {
+            installed
+                .state()
+                .icons
+                .get(icon)
+                .is_some_and(|r| r.stamp == "01.00,01.05")
+        })
+        .await;
+        let second = installed.state().icons[icon].clone();
+        assert_ne!(second.name, first.name);
+        assert!(installed.icon_path(&first.name).is_none());
+        assert_eq!(
+            installed.state().icons.len(),
+            1,
+            "o da DLC que sumiu sai do mapa"
+        );
+
+        // Gravado em disco.
+        let reopened = Installed::open(&dir.path().join("installed.json"), &icons_dir);
+        assert_eq!(reopened.state().icons[icon], second);
+    }
+
+    #[tokio::test]
+    async fn icons_stop_when_queue_starts() {
+        let q = Arc::new(Queue::in_memory());
+        let dir = tempfile::tempdir().unwrap();
+        let installed = Arc::new(Installed::open(
+            &dir.path().join("i.json"),
+            &dir.path().join("icons"),
+        ));
+        let id = patch_job(&q);
+        let items: Vec<_> = ["CUSA00001", "CUSA00002"]
+            .into_iter()
+            .map(|tid| {
+                let mut g = item(InstalledKind::Game, tid);
+                g.icon_path = Some(format!("/{tid}.png"));
+                g
+            })
+            .collect();
+        let fake = Fake::returning(items);
+        for tid in ["CUSA00001", "CUSA00002"] {
+            fake.files
+                .lock()
+                .insert(format!("/{tid}.png"), tid.as_bytes().to_vec());
+        }
+        // O item da fila começa logo depois do primeiro ícone.
+        *fake.start_after_first.lock() = Some((q.clone(), id.clone()));
+        spawn(&installed, &q, &fake, slow());
+        wait_for(|| installed.state().icons.len() == 1).await;
+        assert_eq!(fake.fetched.lock().len(), 1);
+
+        // O item termina: nova varredura, e o ícone que faltou chega.
+        q.update(&id, Save::Now, |j| j.state = JobState::Done);
+        wait_for(|| installed.state().icons.len() == 2).await;
+        assert_eq!(fake.fetched.lock().len(), 2);
     }
 }

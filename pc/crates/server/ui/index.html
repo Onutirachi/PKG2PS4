@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PKG2PS4</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="/icon.svg" alt=""><span>PKG2PS4</span></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="biblioteca">Biblioteca <span class="count" id="count-biblioteca"></span></button>
+    <button role="tab" data-tab="fila">Fila <span class="count" id="count-fila"></span></button>
+    <button role="tab" data-tab="ps4">No PS4 <span class="count" id="count-ps4"></span></button>
+    <button role="tab" data-tab="config">Configurações</button>
+  </nav>
+  <div class="conn" id="conn" title="Ligação com o servidor"><span class="dot"></span><span class="txt">conectando…</span></div>
+</header>
+
+<main>
+  <section id="tab-biblioteca" class="tab" hidden>
+    <div class="toolbar">
+      <input type="search" id="lib-search" placeholder="Buscar por nome, Title ID ou arquivo" autocomplete="off">
+      <div class="chips" id="lib-filter">
+        <button data-filter="all" class="on">Todos</button>
+        <button data-filter="new">Não instalados</button>
+        <button data-filter="update">Atualizações</button>
+        <button data-filter="installed">Instalados</button>
+      </div>
+      <span class="status" id="lib-status"></span>
+      <button class="btn" id="lib-scan">Atualizar</button>
+    </div>
+    <div class="selbar" id="lib-selbar" hidden>
+      <span id="lib-seltext"></span>
+      <button class="btn primary" id="lib-send">Enviar para o PS4</button>
+      <button class="btn ghost" id="lib-clearsel">Limpar seleção</button>
+    </div>
+    <div id="lib-list" class="groups"></div>
+  </section>
+
+  <section id="tab-fila" class="tab" hidden>
+    <div class="toolbar">
+      <span class="status" id="queue-status"></span>
+      <button class="btn" id="queue-clear">Limpar concluídos</button>
+    </div>
+    <div id="queue-list" class="groups"></div>
+  </section>
+
+  <section id="tab-ps4" class="tab" hidden>
+    <div class="toolbar">
+      <input type="search" id="ps4-search" placeholder="Buscar por nome ou Title ID" autocomplete="off">
+      <span class="status" id="ps4-status"></span>
+      <button class="btn" id="ps4-scan">Atualizar</button>
+    </div>
+    <div id="ps4-list" class="groups"></div>
+  </section>
+
+  <section id="tab-config" class="tab" hidden>
+    <div class="panel">
+      <h2>Pastas da biblioteca</h2>
+      <p class="hint">Os PKGs destas pastas (e das subpastas) aparecem na Biblioteca.</p>
+      <ul class="paths" id="cfg-folders"></ul>
+      <form class="addpath" id="cfg-folder-form">
+        <input type="text" id="cfg-folder" placeholder="Caminho da pasta, ex.: E:\Jogos\PS4" autocomplete="off">
+        <button class="btn primary">Adicionar pasta</button>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>Arquivos avulsos</h2>
+      <p class="hint">PKGs fora das pastas cadastradas.</p>
+      <ul class="paths" id="cfg-files"></ul>
+      <form class="addpath" id="cfg-file-form">
+        <input type="text" id="cfg-file" placeholder="Caminho do arquivo .pkg" autocomplete="off">
+        <button class="btn primary">Adicionar arquivo</button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<div class="toasts" id="toasts"></div>
+<script src="/app.js"></script>
+</body>
+</html>

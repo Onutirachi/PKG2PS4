@@ -35,7 +35,10 @@ pub async fn run(
     let queue = Arc::new(
         Queue::open(&data_dir.join("queue.json")).context("não foi possível abrir a fila")?,
     );
-    let installed = Arc::new(Installed::open(&data_dir.join("installed.json")));
+    let installed = Arc::new(Installed::open(
+        &data_dir.join("installed.json"),
+        &data_dir.join("installed-icons"),
+    ));
     let library = Arc::new(Library::open(
         &data_dir.join("library.json"),
         &data_dir.join("library-icons"),
@@ -76,7 +79,7 @@ pub async fn run(
     tokio::spawn(async move { axum::serve(file_listener, file_app).await });
 
     println!(
-        "PKG2PS4: API em http://127.0.0.1:{ui_port} · arquivos na porta {file_port} · console {ip} · dados em {}",
+        "PKG2PS4: interface em http://127.0.0.1:{ui_port} · arquivos na porta {file_port} · console {ip} · dados em {}",
         data_dir.display()
     );
     let app = pkg2ps4_server::api::router(queue.clone(), installed, library);

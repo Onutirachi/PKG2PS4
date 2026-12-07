@@ -65,6 +65,7 @@ pub fn router(queue: Arc<Queue>, installed: Arc<Installed>, library: Arc<Library
         .route("/api/jobs/{id}/{action}", post(action))
         .route("/api/installed", get(installed_state))
         .route("/api/installed/scan", post(installed_scan))
+        .route("/api/installed/icons/{name}", get(installed_icon))
         .route("/api/library", get(library_state))
         .route("/api/library/scan", post(library_scan))
         .route("/api/library/folders", post(library_add_folder))
@@ -74,6 +75,7 @@ pub fn router(queue: Arc<Queue>, installed: Arc<Installed>, library: Arc<Library
         .route("/api/library/icons/{name}", get(library_icon))
         .route("/api/library/badges", get(library_badges))
         .route("/api/events", get(events))
+        .merge(crate::ui::router())
         .with_state(AppState {
             queue,
             installed,
@@ -267,7 +269,6 @@ async fn library_remove_files(
     Json(serde_json::json!({ "removed": l.remove_files(&req.paths) }))
 }
 
-/// Ícone de um PKG da biblioteca. O nome é o hash do conteúdo: pode ficar em cache para sempre.
 /// Selo de cada item da biblioteca (por id), comparando com o instalado e a fila.
 async fn library_badges(
     State(q): State<Arc<Queue>>,
@@ -277,8 +278,19 @@ async fn library_badges(
     Json(compare::badges(&l.state().items, &i.state(), &q.list()))
 }
 
+/// Ícone de um PKG da biblioteca.
 async fn library_icon(State(l): State<Arc<Library>>, Path(name): Path<String>) -> Response {
-    let Some(path) = l.icon_path(&name) else {
+    icon_response(l.icon_path(&name)).await
+}
+
+/// Ícone de um item instalado (baixado do console pela varredura).
+async fn installed_icon(State(i): State<Arc<Installed>>, Path(name): Path<String>) -> Response {
+    icon_response(i.icon_path(&name)).await
+}
+
+/// O nome do ícone é o hash do conteúdo: pode ficar em cache para sempre.
+async fn icon_response(path: Option<PathBuf>) -> Response {
+    let Some(path) = path else {
         return StatusCode::NOT_FOUND.into_response();
     };
     match tokio::fs::read(&path).await {
@@ -919,5 +931,45 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r["removed"], 1);
+    }
+
+    #[tokio::test]
+    async fn serves_page_and_installed_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let installed = Arc::new(Installed::open(
+            &dir.path().join("installed.json"),
+            &dir.path().join("icons"),
+        ));
+        let base = serve_with(Arc::new(Queue::in_memory()), installed).await;
+        for (path, kind) in [
+            ("/", "text/html"),
+            ("/app.js", "text/javascript"),
+            ("/app.css", "text/css"),
+            ("/icon.svg", "image/svg+xml"),
+        ] {
+            let r = reqwest::get(format!("{base}{path}")).await.unwrap();
+            assert_eq!(r.status(), 200, "{path}");
+            assert!(
+                r.headers()["content-type"]
+                    .to_str()
+                    .unwrap()
+                    .starts_with(kind),
+                "{path}"
+            );
+            assert_eq!(r.headers()["cache-control"], "no-cache");
+        }
+
+        let name = crate::icons::store(&dir.path().join("icons"), b"png").unwrap();
+        let r = reqwest::get(format!("{base}/api/installed/icons/{name}.png"))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.bytes().await.unwrap().as_ref(), b"png");
+        for bad in ["..%2Finstalled.json", "nao-existe.png", &"0".repeat(32)] {
+            let r = reqwest::get(format!("{base}/api/installed/icons/{bad}"))
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 404, "{bad}");
+        }
     }
 }

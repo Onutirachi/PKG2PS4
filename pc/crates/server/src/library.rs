@@ -20,9 +20,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use parking_lot::Mutex;
 use pkg2ps4_pkg::{PkgFile, is_secondary_part};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, watch};
 
+use crate::icons;
 use crate::jobs::{Role, clean_title, now_secs};
 
 const STATE_VERSION: u32 = 1;
@@ -395,12 +395,7 @@ impl Library {
 
     /// Caminho do ícone pelo nome publicado em [`LibraryItem::icon`] (com ou sem `.png`).
     pub fn icon_path(&self, name: &str) -> Option<PathBuf> {
-        let name = name.strip_suffix(".png").unwrap_or(name);
-        if name.len() != 32 || !name.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        let path = self.icons.join(format!("{name}.png"));
-        path.is_file().then_some(path)
+        icons::find(&self.icons, name)
     }
 
     /// Varre as pastas e os arquivos agora (bloqueia; no servidor roda em `spawn_blocking`).
@@ -487,7 +482,7 @@ impl Library {
 
         // 3. Ícones que ninguém usa mais saem do disco.
         let used: HashSet<&str> = items.iter().filter_map(|i| i.icon.as_deref()).collect();
-        remove_unused_icons(&self.icons, &used);
+        icons::remove_unused(&self.icons, &used);
 
         *self.cache.lock() = fresh;
         self.update(|s| {
@@ -611,12 +606,8 @@ fn walk(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-fn short_hash(data: &[u8]) -> String {
-    hex::encode(&Sha256::digest(data)[..16])
-}
-
 fn item_id(path: &Path) -> String {
-    short_hash(path.to_string_lossy().as_bytes())
+    icons::short_hash(path.to_string_lossy().as_bytes())
 }
 
 fn error_item(path: &Path, stamp: Option<&Stamp>, error: String) -> LibraryItem {
@@ -645,7 +636,7 @@ fn read_entry(path: &Path, icons: &Path) -> CacheEntry {
         Ok(file) => {
             let info = &file.info;
             let icon = info.icon.as_deref().and_then(|png| {
-                store_icon(icons, png)
+                icons::store(icons, png)
                     .inspect_err(|e| {
                         tracing::warn!("falha ao gravar ícone de {}: {e}", path.display())
                     })
@@ -689,36 +680,6 @@ fn read_entry(path: &Path, icons: &Path) -> CacheEntry {
                 item: error_item(path, first.as_ref(), e.to_string()),
                 stamps,
             }
-        }
-    }
-}
-
-fn store_icon(dir: &Path, png: &[u8]) -> std::io::Result<String> {
-    let name = short_hash(png);
-    let path = dir.join(format!("{name}.png"));
-    if !path.is_file() {
-        std::fs::create_dir_all(dir)?;
-        let tmp = dir.join(format!("{name}.tmp"));
-        std::fs::write(&tmp, png)?;
-        std::fs::rename(&tmp, &path)?;
-    }
-    Ok(name)
-}
-
-fn remove_unused_icons(dir: &Path, used: &HashSet<&str>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let is_icon = path.extension().is_some_and(|e| e == "png")
-            && stem.len() == 32
-            && stem.bytes().all(|b| b.is_ascii_hexdigit());
-        if is_icon && !used.contains(stem) {
-            let _ = std::fs::remove_file(&path);
         }
     }
 }

@@ -57,9 +57,12 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       biblioteca real × console conferida, research §16.)
 
 ## Fase 5 — Interface
-- [ ] T050 Layout: abas Biblioteca / Fila / No PS4 / Configurações; blocos com ícone e nome no estilo PS4;
+- [x] T050 Layout: abas Biblioteca / Fila / No PS4 / Configurações; blocos com ícone e nome no estilo PS4;
       um bloco por jogo (Title ID) com updates e DLCs aninhados embaixo. A aba No PS4 usa o `installed`
       do SSE; falta servir os ícones do instalado (`icon_path`, via FTP, com cache no PC).
+      (`pc/crates/server/ui/` + `server::ui`; ícones do instalado baixados pela varredura em
+      `installed-icons/`, rota `/api/installed/icons/`. Conferido com a biblioteca real × console por
+      prints do Edge headless; a Fila com um IP falso.)
 - [ ] T051 Fila com progresso ao vivo (SSE), ações por item, reconexão automática do SSE.
 - [ ] T052 Configurações: IP do PS4, pastas, testar conexão, acesso pela rede com PIN.
 - [ ] T053 Diálogo nativo "adicionar arquivos" (só no próprio PC).
