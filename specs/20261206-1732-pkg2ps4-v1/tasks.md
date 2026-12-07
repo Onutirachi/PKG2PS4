@@ -77,7 +77,9 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
       plano é a dona do diálogo, que assim abre na frente do navegador. Validado pelo usuário no Windows.)
 
 ## Fase 6 — Fechamento
-- [ ] T060 Teste de aceite completo (critérios 1–6 da spec). `[PS4]`
+- [x] T060 Teste de aceite completo (critérios 1–6 da spec). `[PS4]` (Feito com o console: SotC jogo + patch no
+      armazenamento estendido, DLCs e patch 1.19 do Spider-Man no interno; reinício do `serve` no meio da
+      transferência no interno. Spec, Decisões 2026-12-07 T060.)
 - [ ] T061 README, build de release (Windows e Linux), ícone do executável.
 - [ ] T062 Rodar a suíte de testes e um teste de fumaça do executável no Linux (WSL).
 

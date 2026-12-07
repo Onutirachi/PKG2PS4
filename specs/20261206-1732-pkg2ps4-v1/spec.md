@@ -256,6 +256,32 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   espera depois do envio); `ensure_payload` usa as reais. Testes de ponta a ponta com BinLoader e
   payload simulados em 127.0.0.1: usa o que responde sem enviar; envia e espera subir; envio sem
   resposta não se repete (`Spent`); BinLoader fechado não gasta a tentativa; `--force` encerra o antigo.
+- 2026-12-07 (T060): **aceite com o console, primeira rodada** (SotC jogo + patch + LifeSword no
+  armazenamento estendido, The Heist do Spider-Man no fim da fila). Critério 6: payload encerrado pela
+  `/api/shutdown` (no lugar de religar o console, que custa ~15 min de injeção); o envio o recarregou
+  sozinho. Critério 1: % da página × barra do PS4 medida pelos pixels do print (CapturaX): 18,1 × 17,8–18,5
+  e 25,4 × 25,3–25,7 (< 1 ponto). Critério 2 (fechar e reabrir a aba) e 4 (The Heist entrou no fim) ok.
+  Critério 3: ao reabrir o `serve`, a interface voltou com o mesmo `task_id` e a % certa e o PS4 retomou o
+  download (+287 MB), mas a velocidade caiu até zero e ~1 min depois o console descartou a tarefa
+  (0x80990019); o `/mnt/ext0` estava desmontado: o HD externo (HD de notebook numa case USB) caiu. O
+  payload não pediu parar/remover. O patch veio a seguir e foi recusado (0x80990117, base ausente).
+  Decisão com o usuário: repetir o SotC no externo **sem interromper** (para ver se o HD aguenta) e
+  fazer o teste de reiniciar o `serve` no interno.
+- 2026-12-07 (T060): **SotC no externo sem interromper: instalou** (jogo + patch, 19:02–19:11, 30–40 MB/s,
+  `/mnt/ext0` montado o tempo todo). Varredura: jogo e patch `external`, LifeSword (licença) e The Heist
+  `internal`; selos certos (patch 01.01 instalado; Spider-Man 1.19 como update sobre 01.00). Critérios 1 e
+  5 ok. O PS4 parou ~30 s em 41,9% também desta vez e seguiu sozinho: é um ponto do PKG que o console
+  processa; na primeira rodada o reinício do `serve` caiu nessa pausa e o HD sumiu junto.
+- 2026-12-07 (T060): **critério 3 no interno: ok.** Patch 1.19 do Spider-Man (16,3 GB): `serve` fechado
+  em 25% (19:16:27) e reaberto ~10 s depois; voltou com o mesmo `task_id` (118) e a % certa e seguiu a
+  ~30 MB/s, sem queda, até concluir (19:23:49); selo passou a Instalado 01.19. Logo, reiniciar o
+  servidor não derruba a tarefa; a falha da primeira rodada fica com o HD externo (sozinho ou por ficar
+  ocioso tempo demais e não voltar a girar com a energia da USB: hipótese, não conferida). **T060
+  concluído: critérios 1–6 aceitos.**
+- 2026-12-07 (T060, observação): o PS4 guarda a tarefa no próprio disco (`/mnt/ext0/user/bgft`); com o HD
+  religado ele retomou a tarefa antiga, mas o servidor já tinha dado o item como falho e responde 404 ao
+  token velho, e o console desistiu. Possível melhoria (fora da v1): manter o token de um item que falhou
+  por "tarefa sumiu" até alguém tirá-lo ou tentar de novo.
 
 ## Mini-specs desta versão
 Mudanças que não estavam no plano inicial, cada uma com spec própria:

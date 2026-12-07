@@ -11,7 +11,13 @@ Atualizado: 2026-12-07 (-03:00)
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030–T036, T040–T044, T050–T056, T058, T059.
+- Feito: T001, T002, T010–T014, T020–T025, T030–T036, T040–T044, T050–T056, T058–T060.
+- **T060 feito** (spec, Decisões 2026-12-07 T060): critérios 1–6 aceitos com o console. Há um HD
+  externo (HD de notebook numa case USB) formatado como armazenamento estendido (`/mnt/ext0`), com o
+  SotC (jogo + patch 1.01) instalado nele. Esse HD caiu uma vez, quando o `serve` foi reiniciado na pausa
+  natural do PS4 em 41,9%. Sem interrupção ele aguentou; o reinício no interno não derrubou nada.
+  Observação para depois da v1: item que falhou por "tarefa sumiu" responde 404 ao token velho se o
+  console retomar a tarefa (ex.: HD religado).
 - Payload 0.2.2 no console (12850): 1 thread de escuta + 4 de trabalho, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
@@ -86,8 +92,8 @@ Atualizado: 2026-12-07 (-03:00)
   EADDRINUSE. O `serve` (debug) aberto desde as 13:33 embute a 0.2.1: reabrir com o build novo.
 - T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente
   do navegador (janela em primeiro plano como dona; `unsafe_code` agora `deny` com `allow` local).
-- **Próximo**: T060 (aceite, com você na tela e o console). Sem console: T061 (README, release, ícone) e
-  T062.
+- **Próximo**: T061 (README, build de release Windows e Linux, ícone do executável) e T062 (suíte de testes
+  e fumaça no Linux, na máquina CachyOS). Nenhum dos dois precisa do console.
 - Python no Windows: gravar com `newline=''` (senão vira CRLF).
 - Linux: mandar o tar por um `ssh … "cat > /tmp/pc.tgz"` separado e só depois rodar o script com
   `bash -s` (os dois no mesmo stdin = código não chega). Em `~/pkg2ps4-build/src/` fica o **conteúdo** de
@@ -97,8 +103,6 @@ Atualizado: 2026-12-07 (-03:00)
   ou ao fim). SSE com `ping` a cada 15 s e `ui` (hash da interface) no `snapshot`; a página reconecta
   sozinha (1–10 s, 40 s sem nada = perdida), mostra a faixa "Sem ligação…" e recarrega se o executável
   mudou. Spec, Decisões 2026-12-07 (T051).
-- Ainda não validado com você na tela real: abrir a interface e enviar algo de verdade (fica para o T060,
-  ou antes se quiser).
 - Testes da interface sem janela: Edge headless com `--remote-debugging-port` e um script Node pelo CDP
   (avaliar `S`/`CONN`, clicar, tirar print); usar `--user-data-dir` próprio e matar só esses processos.
 - Prints headless: `msedge --headless --timeout=5000 --screenshot=… URL` (o `--virtual-time-budget` trava,
