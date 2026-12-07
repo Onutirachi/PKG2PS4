@@ -79,4 +79,4 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 - [ ] T061 README, build de release (Windows e Linux), ícone do executável.
 - [ ] T062 Rodar a suíte de testes e um teste de fumaça do executável no Linux (WSL).
 
-Tarefas das mini-specs: [payload-reenvio](../20261207-0931-payload-reenvio/tasks.md), [fila-por-title-id](../20261207-0931-fila-por-title-id/tasks.md).
+Tarefas das mini-specs: [payload-reenvio](../20261207-0931-payload-reenvio/tasks.md), [fila-por-title-id](../20261207-0931-fila-por-title-id/tasks.md), [descoberta-ps4](../20261207-1103-descoberta-ps4/tasks.md).

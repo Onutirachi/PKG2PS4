@@ -3,7 +3,9 @@
 Atualizado: 2026-12-07 (-03:00)
 
 ## Spec ativa
-[specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
+- [Descoberta do PS4 na rede](specs/20261207-1103-descoberta-ps4/spec.md) — em andamento
+
+Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
 
 ## Estado
@@ -34,7 +36,9 @@ Atualizado: 2026-12-07 (-03:00)
   `settings::guard` só deixa outros aparelhos entrarem com o acesso ligado. Spec, Decisões 2026-12-07
   (T052). Testado contra o console, da máquina Linux e no Edge headless.
 - **Próximo: T053** (diálogo nativo "adicionar arquivos", só para quem acessa do próprio PC: usar
-  `Peer` do `settings::guard`). Depois T031/T034 e o T060.
+  `Peer` do `settings::guard`). Depois T054 (descoberta automática do PS4 pela UDP 987, research §17;
+  já confirmado que o console responde), T031/T034 e o T060.
+- O usuário vai testar a interface atual e depois quer mudar o visual ao estilo dele.
 - Linux: mandar o tar por um `ssh … "cat > /tmp/pc.tgz"` separado e só depois rodar o script com
   `bash -s` (os dois no mesmo stdin = código não chega). Em `~/pkg2ps4-build/src/` fica o **conteúdo** de
   `pc/` (extrair com `--strip-components=1`).

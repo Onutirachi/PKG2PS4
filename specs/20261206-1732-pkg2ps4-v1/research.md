@@ -336,3 +336,20 @@ varredura do console (28 itens) e `GET /api/library/badges`. Todos os selos conf
   DLC com Title ID de outra região não casa com o jogo e ficaria `base_missing` mesmo com ele instalado.
   Não tratado (o PKG do jogo ainda está baixando); observar quando acontecer.
 - Itens com erro (downloads em andamento) ficam sem selo.
+
+## 17. Descoberta do PS4 na rede (2026-12-07, para o T054)
+- O PS4 responde ao protocolo de descoberta do próprio sistema (o do Remote Play / Second Screen), sem
+  GoldHEN nem payload. O PC manda por UDP, em broadcast, para a porta **987**:
+  `SRCH * HTTP/1.1
+device-discovery-protocol-version:00020020
+`.
+- Teste do Windows (broadcast para 255.255.255.255 e 192.168.0.255): o console de teste (Wi-Fi, .200)
+  respondeu em 0,10 s:
+  `HTTP/1.1 200 Ok` · `host-id:2CCC44563FEE` · `host-type:PS4` · `host-name:PS4-341` ·
+  `host-request-port:997` · `device-discovery-protocol-version:00020020` · `system-version:11008001`.
+- `system-version` 11008001 = firmware 11.00. Pelo que se sabe do protocolo, em repouso a resposta é
+  `620 Server Standby` (só se o console continuar na rede no repouso); **não testado**.
+- `host-id` parece ser o MAC da placa ativa (prefixo 2C:CC:44): pode mudar entre Wi-Fi e cabo; conferir
+  antes de usá-lo para reencontrar o console.
+- Pode falhar com isolamento de clientes no roteador ou se o broadcast sair pela placa errada (VPN,
+  Hyper-V).
