@@ -100,16 +100,21 @@ const ACTIVE = new Set(['preparing', 'sending', 'transferring', 'installing']);
 const FINISHED = new Set(['done', 'failed', 'cancelled']);
 const REQUEST_LABEL = { pause: 'Pausando…', resume: 'Retomando…', cancel: 'Cancelando…' };
 
-// Ações de cada estado: [ação, texto]. "Cancelar" de quem já está no console pede confirmação.
+// Ícone do conjunto em index.html (<symbol id="i-…">).
+const ic = (name) => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
+// Ações de cada estado: [ação, texto, ícone]. Com ícone, o botão é só o ícone (o texto vai no
+// aria-label e na dica); sem ícone, o texto aparece. "Cancelar" de quem já está no console pede
+// confirmação.
 const JOB_ACTIONS = {
-  queued: [['remove', 'Tirar']],
-  preparing: [['cancel', 'Cancelar']],
-  sending: [['cancel', 'Cancelar']],
-  transferring: [['pause', 'Pausar'], ['cancel', 'Cancelar']],
+  queued: [['remove', 'Tirar da fila', 'x']],
+  preparing: [['cancel', 'Cancelar', 'stop']],
+  sending: [['cancel', 'Cancelar', 'stop']],
+  transferring: [['pause', 'Pausar', 'pause'], ['cancel', 'Cancelar', 'stop']],
   installing: [],
-  paused: [['resume', 'Retomar'], ['cancel', 'Cancelar']],
-  failed: [['retry', 'Tentar de novo'], ['remove', 'Tirar']],
-  cancelled: [['retry', 'Tentar de novo'], ['remove', 'Tirar']],
+  paused: [['resume', 'Retomar', 'play'], ['cancel', 'Cancelar', 'stop']],
+  failed: [['retry', 'Tentar de novo', null], ['remove', 'Tirar da fila', 'x']],
+  cancelled: [['retry', 'Tentar de novo', null], ['remove', 'Tirar da fila', 'x']],
   done: [],
 };
 
@@ -241,32 +246,39 @@ function libMatches(it, q, job) {
   }
 }
 
-function rowName(it) {
-  const role = it.role || 'other';
-  if (role === 'base') return 'Jogo base';
-  if (role === 'patch') return 'Atualização';
-  return it.title || baseName(it.path);
+// Primeira linha do arquivo: selo do tipo e o que distingue o arquivo dentro do jogo (a versão para
+// jogo e atualização, o nome para DLC).
+function fileLine(role, title, version) {
+  const byVersion = role === 'base' || role === 'patch';
+  const name = byVersion ? fmtVersion(version) : title;
+  return `<div class="line"><span class="kind ${role}">${ROLE_LABEL[role]}</span>`
+    + (name ? `<b${byVersion ? ' class="mono"' : ''}>${esc(name)}</b>` : '')
+    + (!byVersion && version ? `<span class="v">${esc(fmtVersion(version))}</span>` : '')
+    + '</div>';
 }
 
-// Coluna da situação sem item na fila: o selo da comparação.
+// Coluna da situação sem item na fila: só três estados (Instalado, Não instalado, Base ausente).
+// Atualização mais nova que a do console conta como não instalada; mais velha, como instalada.
 function statusHtml(it) {
-  if (it.kind === KIND_LICENSE) return '<span class="st dot warn" title="Ainda não instalável por aqui">Só licença</span>';
   const st = S.badges[it.id];
   const v = st?.installed_version;
   switch (st?.badge) {
-    case 'new': return '<span class="st faint">Não instalado</span>';
-    case 'installed': return '<span class="st dot ok">Instalado</span>';
-    case 'update': return `<span class="st dot acc"${v ? ` title="No PS4: v${esc(v)}"` : ''}>Atualiza${v ? ` v${esc(v)}` : ''}</span>`;
-    case 'older': return `<span class="st faint">Mais nova no PS4${v ? ` (v${esc(v)})` : ''}</span>`;
-    case 'base_missing': return '<span class="st dot warn" title="O jogo base não está no PS4 nem na fila">Sem jogo base</span>';
+    case 'new': return '<span class="st mark none">Não instalado</span>';
+    case 'update': return `<span class="st mark none"${v ? ` title="No PS4: v${esc(v)}"` : ''}>Não instalado</span>`;
+    case 'installed': return '<span class="st mark ok">Instalado</span>';
+    case 'older': return `<span class="st mark ok" title="O PS4 tem uma versão mais nova${v ? ` (v${esc(v)})` : ''}">Instalado</span>`;
+    case 'base_missing': return '<span class="st mark warn" title="O jogo base não está no PS4 nem na fila">Base ausente</span>';
     default: return '';
   }
 }
 
-function jobText(j) {
+// Estados com porcentagem (no bloco "agora" ela aparece grande, fora do texto).
+const hasPct = (j) => j.state === 'transferring' || j.state === 'installing' || j.state === 'paused';
+
+function jobText(j, withPct = true) {
   const bits = [j.request ? REQUEST_LABEL[j.request] || 'Aguardando…' : STATE_LABEL[j.state] || j.state];
   const pct = Math.max(0, Math.min(100, j.progress?.percent || 0));
-  if (j.state === 'transferring' || j.state === 'installing' || j.state === 'paused') bits.push(fmtPct(pct));
+  if (withPct && hasPct(j)) bits.push(fmtPct(pct));
   if (j.state === 'transferring' && j.progress?.speed) bits.push(`${fmtSize(j.progress.speed)}/s`);
   if (j.state === 'transferring' && j.progress?.rest_sec) bits.push(`falta ${fmtRest(j.progress.rest_sec)}`);
   return bits.join(' · ');
@@ -284,14 +296,15 @@ function jobSig(j) {
 function jobStateHtml(j) {
   const cls = j.state === 'failed' ? ' bad' : j.state === 'cancelled' ? ' faint' : ACTIVE.has(j.state) ? ' acc' : '';
   const bar = ['queued', 'failed', 'cancelled'].includes(j.state) ? '' : `<div class="prog${j.state === 'paused' ? ' paused' : ''}"><i style="width:${jobPct(j)}%"></i></div>`;
-  return `<div class="st${j.state === 'failed' ? ' dot' : ''}${cls}" data-jtext>${esc(jobText(j))}</div>${bar}`;
+  return `<div class="st${j.state === 'failed' ? ' mark' : ''}${cls}" data-jtext>${esc(jobText(j))}</div>${bar}`;
 }
 
 function jobActionsHtml(j) {
   if (j.request) return '';
   const busy = UI.busy.has(j.id);
-  return (JOB_ACTIONS[j.state] || []).map(([act, label]) =>
-    `<button class="btn small${act === 'retry' ? '' : ' flat'}" data-job="${esc(j.id)}" data-act="${act}" ${busy ? 'disabled' : ''}>${label}</button>`).join('');
+  return (JOB_ACTIONS[j.state] || []).map(([act, label, icon]) => (icon
+    ? `<button class="btn small icon flat" data-job="${esc(j.id)}" data-act="${act}" aria-label="${label}" title="${label}" ${busy ? 'disabled' : ''}>${ic(icon)}</button>`
+    : `<button class="btn small" data-job="${esc(j.id)}" data-act="${act}" ${busy ? 'disabled' : ''}>${ic('refresh')}${label}</button>`)).join('');
 }
 
 function libRow(it, job) {
@@ -313,11 +326,11 @@ function libRow(it, job) {
     const why = blockReason(it);
     const sending = UI.sending.has(it.path);
     actions = why
-      ? `<button class="btn small off" aria-disabled="true" data-why="${esc(why)}" title="${esc(why)}">Instalar</button>`
-      : `<button class="btn small" data-install="${esc(it.path)}" ${sending ? 'disabled' : ''}>Instalar</button>`;
+      ? `<button class="btn small icon off" aria-disabled="true" aria-label="Instalar" data-why="${esc(why)}" title="${esc(why)}">${ic('install')}</button>`
+      : `<button class="btn small icon go" data-install="${esc(it.path)}" aria-label="Instalar" title="Instalar no PS4" ${sending ? 'disabled' : ''}>${ic('install')}</button>`;
   }
   return `<li class="row" title="${esc(it.path)}"${job ? ` data-jobrow="${esc(job.id)}" data-sig="${esc(jobSig(job))}"` : ''}>
-    <div class="name"><b>${esc(rowName(it))}</b>${it.version ? `<span class="v">${esc(fmtVersion(it.version))}</span>` : ''}
+    <div class="name">${fileLine(it.role || 'other', it.title || baseName(it.path), it.version)}
       <div class="sub">${esc(sub)}</div>${detail}</div>
     <div class="state">${state}</div>
     <div class="actions">${actions}</div>
@@ -357,6 +370,7 @@ function renderLibrary() {
   if (!S.installed.scanned_at) status += (status ? ' · ' : '') + 'PS4 ainda não lido';
   $('lib-status').textContent = status;
   $('lib-scan').disabled = lib.scanning;
+  $('lib-scan').classList.toggle('busy', lib.scanning);
   showPickButtons();
   const terminated = S.jobs.filter((j) => FINISHED.has(j.state)).length;
   $('queue-clear').hidden = UI.libFilter !== 'active' || !S.jobs.some((j) => j.state === 'failed' || j.state === 'cancelled');
@@ -395,20 +409,19 @@ function renderLibrary() {
   let html = blocks.map((g) => {
     const set = installSet(g.items, jobs);
     toInstall.push(...set);
-    const kinds = [...new Set(g.items.map((it) => it.role || 'other'))].sort((a, b) => ROLE_ORDER[a] - ROLE_ORDER[b]);
     const iv = g.tid && versions.get(g.tid);
     const size = set.reduce((n, it) => n + (it.size || 0), 0);
-    return `<article class="game">
+    const live = g.items.some((it) => { const j = jobs.get(it.path); return j && (ACTIVE.has(j.state) || j.state === 'paused'); });
+    const label = [g.tid, iv ? `${fmtVersion(iv.version) || 'instalado'} no PS4` : '', plural(g.items.length, 'pacote', 'pacotes')].filter(Boolean);
+    return `<article class="game${live ? ' live' : ''}">
       ${coverHtml(g.icon, g.title)}
-      <div>
+      <div class="game-body">
         <div class="game-head"><h3>${esc(g.title)}</h3>
-          ${iv ? `<span class="tag ver" title="Versão no PS4">${esc(fmtVersion(iv.version) || 'Instalado')} no PS4</span>` : ''}
-          ${g.tid ? `<span class="tag">${esc(g.tid)}</span>` : ''}
           <span class="spacer"></span>
-          <span class="kinds">${kinds.map((k) => `<span class="kind ${k}">${ROLE_LABEL[k]}</span>`).join('')}</span>
           ${set.length > 1 ? `<button class="btn small" data-installset="${esc(JSON.stringify(set.map((it) => it.path)))}"
-            title="${esc(`${plural(set.length, 'PKG', 'PKGs')} · ${fmtSize(size)}`)}">Instalar tudo</button>` : ''}
+            title="${esc(`${plural(set.length, 'PKG', 'PKGs')} · ${fmtSize(size)}`)}">${ic('install')}Instalar tudo</button>` : ''}
         </div>
+        <div class="label">${esc(label.join(' · '))}</div>
         <ul class="rows">${g.items.map((it) => libRow(it, jobs.get(it.path))).join('')}</ul>
       </div>
     </article>`;
@@ -481,9 +494,11 @@ function renderNow() {
   if (waiting) bits.push(`${plural(waiting, 'esperando', 'esperando')}`);
   if (failed) bits.push(plural(failed, 'falhou', 'falharam'));
   el.innerHTML = cur
-    ? `<span class="t">${esc(info?.title || cur.title)}</span>
-       <span class="s" data-nowtext>${esc(jobText(cur))}</span>
+    ? `<span class="route${cur.state === 'transferring' ? ' moving' : ''}" aria-hidden="true"><b>PC</b><i></i><b>PS4</b></span>
+       <span class="t">${esc(info?.title || cur.title)}</span>
+       ${hasPct(cur) ? `<span class="pct" data-nowpct>${esc(fmtPct(jobPct(cur)))}</span>` : ''}
        <div class="prog${cur.state === 'paused' ? ' paused' : ''}"><i style="width:${jobPct(cur)}%"></i></div>
+       <span class="s" data-nowtext>${esc(jobText(cur, !hasPct(cur)))}</span>
        ${bits.length ? `<span class="s">${esc(bits.join(' · '))}</span>` : ''}`
     : `<span class="t">${open.length ? 'Na fila' : 'Instalação'}</span><span class="s">${esc(bits.join(' · '))}</span>`;
   el.dataset.job = cur?.id || '';
@@ -501,6 +516,7 @@ function renderInstalled() {
   if (inst.scanned_at) parts.push(`${plural(inst.items.length, 'item', 'itens')} · lido ${fmtAgo(inst.scanned_at)}`);
   $('ps4-status').innerHTML = esc(parts.join(' · ')) + (inst.error ? `${parts.length ? ' · ' : ''}<span class="err">${esc(inst.error)}</span>` : '');
   $('ps4-scan').disabled = inst.scanning;
+  $('ps4-scan').classList.toggle('busy', inst.scanning);
 
   const list = $('ps4-list');
   if (!inst.scanned_at) {
@@ -528,22 +544,19 @@ function renderInstalled() {
     return;
   }
   list.innerHTML = blocks.map((g) => {
-    const kinds = [...new Set(g.items.map((it) => INSTALLED_ROLE[it.kind] || 'other'))].sort((a, b) => ROLE_ORDER[a] - ROLE_ORDER[b]);
     const iv = versions.get(g.tid);
+    const label = [g.tid, iv?.version ? fmtVersion(iv.version) : '', plural(g.items.length, 'pacote', 'pacotes')].filter(Boolean);
     return `<article class="game">
     ${coverHtml(g.icon, g.title)}
-    <div><div class="game-head"><h3>${esc(g.title)}</h3>
-      ${iv?.version ? `<span class="tag ver">${esc(fmtVersion(iv.version))}</span>` : ''}
-      <span class="tag">${esc(g.tid)}</span><span class="spacer"></span>
-      <span class="kinds">${kinds.map((k) => `<span class="kind ${k}">${ROLE_LABEL[k]}</span>`).join('')}</span></div>
+    <div class="game-body"><div class="game-head"><h3>${esc(g.title)}</h3></div>
+    <div class="label">${esc(label.join(' · '))}</div>
     <ul class="rows">${g.items.map((it) => {
       const role = INSTALLED_ROLE[it.kind] || 'other';
-      const name = role === 'base' ? 'Jogo base' : role === 'patch' ? 'Atualização' : it.title || it.dlc_label || 'DLC';
       const sub = it.error || it.content_id || it.pkg_path;
       return `<li class="row simple${it.error ? ' err' : ''}" title="${esc(it.pkg_path)}">
-        <div class="name"><b>${esc(name)}</b>${it.version ? `<span class="v">${esc(fmtVersion(it.version))}</span>` : ''}
+        <div class="name">${fileLine(role, it.title || it.dlc_label || 'DLC', it.version)}
           <div class="sub">${esc(sub)}</div></div>
-        <div class="st">${esc(fmtSize(it.size))}</div>
+        <div class="st mono">${esc(fmtSize(it.size))}</div>
         <div class="st faint">${it.storage === 'external' ? 'HD externo' : 'Interno'}</div>
       </li>`;
     }).join('')}</ul></div>
@@ -620,13 +633,13 @@ function renderConfig() {
   $('cfg-folders').innerHTML = lib.folders.length
     ? lib.folders.map((f) => `<li><span class="p">${esc(f.path)}</span>
         <span class="n${f.error ? ' err' : ''}">${f.error ? esc(f.error) : f.count == null ? '' : esc(plural(f.count, 'PKG', 'PKGs'))}</span>
-        <button class="btn small flat" data-rmfolder="${esc(f.path)}">Remover</button></li>`).join('')
+        <button class="btn small icon flat" data-rmfolder="${esc(f.path)}" aria-label="Remover pasta" title="Tirar da biblioteca">${ic('trash')}</button></li>`).join('')
     : '<li class="none">Nenhuma pasta cadastrada.</li>';
   const errs = new Map(lib.items.filter((i) => i.error).map((i) => [i.path, i.error]));
   $('cfg-files').innerHTML = lib.files.length
     ? lib.files.map((p) => `<li><span class="p">${esc(p)}</span>
         ${errs.has(p) ? `<span class="n err">${esc(errs.get(p))}</span>` : ''}
-        <button class="btn small flat" data-rmfile="${esc(p)}">Remover</button></li>`).join('')
+        <button class="btn small icon flat" data-rmfile="${esc(p)}" aria-label="Remover arquivo" title="Tirar da biblioteca">${ic('trash')}</button></li>`).join('')
     : '<li class="none">Nenhum arquivo avulso.</li>';
 }
 
@@ -651,8 +664,10 @@ function patchJob(j) {
   const now = $('now');
   if (now.dataset.job === j.id) {
     const t = now.querySelector('[data-nowtext]');
+    const pct = now.querySelector('[data-nowpct]');
     const bar = now.querySelector('.prog > i');
-    if (t) t.textContent = jobText(j);
+    if (t) t.textContent = jobText(j, !hasPct(j));
+    if (pct) pct.textContent = fmtPct(jobPct(j));
     if (bar) bar.style.width = `${jobPct(j)}%`;
   }
   if (UI.tab !== 'biblioteca') return true;

@@ -6,11 +6,36 @@
 <meta name="color-scheme" content="dark">
 <title>PKG2PS4</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+<!-- Ícones (traço de 2 px, pontas retas como o logo). Botão só com ícone leva aria-label e title. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 3.5v5h-5"/></symbol>
+  <symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3.5v11M7 10l5 5 5-5M4.5 16v4.5h15V16"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5v14l11-7z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6.5 6.5h11v11h-11z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6.5v-3h5v3M6.5 6.5l1 14h9l1-14M10.5 10.5v6M13.5 10.5v6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 5.5h6l2 2.5h9v11.5h-17z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4"/></symbol>
+</svg>
+
 <aside class="side">
-  <div class="brand"><img src="/icon.svg" alt=""><span>PKG2PS4</span></div>
+  <a class="brand" href="#biblioteca" aria-label="PKG2PS4">
+    <svg class="logo" viewBox="0 0 52.4933 6.7733" aria-hidden="true">
+      <path class="two" d="M29.6333 6.7733L29.6333 5.08L24.5533 5.08L24.5533 4.2333L29.6333 4.2333L29.6333 0L22.86 0L22.86 1.6933L27.94 1.6933L27.94 2.54L22.86 2.54L22.86 6.7733Z"/>
+      <path d="M45.72 0L45.72 4.2333L50.8 4.2333L50.8 6.7733L52.4933 6.7733L52.4933 0L50.8 0L50.8 2.54L47.4133 2.54L47.4133 0Z"/>
+      <path d="M38.1 5.08L38.1 6.7733L44.8733 6.7733L44.8733 2.54L39.7933 2.54L39.7933 1.6933L44.8733 1.6933L44.8733 0L38.1 0L38.1 4.2333L43.18 4.2333L43.18 5.08Z"/>
+      <path d="M30.48 0L30.48 6.7733L32.1733 6.7733L32.1733 1.6933L35.56 1.6933L35.56 2.54L33.02 2.54L33.02 4.2333L37.2533 4.2333L37.2533 0Z"/>
+      <path d="M15.24 0L15.24 6.7733L22.0133 6.7733L22.0133 2.54L17.78 2.54L17.78 4.2333L20.32 4.2333L20.32 5.08L16.9333 5.08L16.9333 1.6933L22.0133 1.6933L22.0133 0Z"/>
+      <path d="M7.62 0L7.62 6.7733L9.3133 6.7733L9.3133 4.2333L12.7 4.2333L12.7 6.7733L14.3933 6.7733L14.3933 4.2333L13.5467 3.3867L14.3933 2.54L14.3933 0L12.7 0L12.7 2.54L9.3133 2.54L9.3133 0Z"/>
+      <path d="M0 0L0 6.7733L1.6933 6.7733L1.6933 1.6933L5.08 1.6933L5.08 2.54L2.54 2.54L2.54 4.2333L6.7733 4.2333L6.7733 0Z"/>
+    </svg>
+  </a>
   <nav class="nav" aria-label="Seções">
     <a href="#biblioteca" data-tab="biblioteca">Biblioteca <span class="count" id="count-biblioteca"></span></a>
     <a href="#ps4" data-tab="ps4">No PS4 <span class="count" id="count-ps4"></span></a>
@@ -31,11 +56,11 @@
     <header class="head">
       <h1>Biblioteca</h1>
       <span class="status" id="lib-status"></span>
-      <button class="btn" id="lib-pick" data-pick="files" hidden>Adicionar arquivos</button>
-      <button class="btn" id="lib-scan" title="Ler as pastas de novo">Atualizar</button>
+      <button class="btn icon" id="lib-pick" data-pick="files" hidden aria-label="Adicionar arquivos" title="Adicionar arquivos"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      <button class="btn icon" id="lib-scan" aria-label="Atualizar" title="Ler as pastas de novo"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
     </header>
     <div class="toolbar">
-      <input type="search" id="lib-search" placeholder="Buscar nome, Title ID ou arquivo" autocomplete="off">
+      <input type="search" id="lib-search" placeholder="Buscar nome, Title ID ou arquivo" autocomplete="off" aria-label="Buscar na biblioteca">
       <div class="chips" id="lib-filter" role="group" aria-label="Filtro">
         <button data-filter="all" class="on">Todos</button>
         <button data-filter="new">Não instalados</button>
@@ -45,7 +70,7 @@
       </div>
       <span class="spacer"></span>
       <span class="caption" id="lib-alltext"></span>
-      <button class="btn primary" id="lib-all">Instalar tudo</button>
+      <button class="btn primary" id="lib-all"><svg class="ic" aria-hidden="true"><use href="#i-install"/></svg>Instalar tudo</button>
       <button class="btn" id="queue-clear" hidden title="Tirar da lista os itens concluídos, falhos e cancelados">Limpar terminados</button>
     </div>
     <div id="lib-list" class="groups"></div>
@@ -55,10 +80,10 @@
     <header class="head">
       <h1>No PS4</h1>
       <span class="status" id="ps4-status"></span>
-      <button class="btn" id="ps4-scan" title="Ler o console de novo">Atualizar</button>
+      <button class="btn icon" id="ps4-scan" aria-label="Atualizar" title="Ler o console de novo"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
     </header>
     <div class="toolbar">
-      <input type="search" id="ps4-search" placeholder="Buscar nome ou Title ID" autocomplete="off">
+      <input type="search" id="ps4-search" placeholder="Buscar nome ou Title ID" autocomplete="off" aria-label="Buscar no PS4">
     </div>
     <div id="ps4-list" class="groups"></div>
   </section>
@@ -69,7 +94,7 @@
       <h2>PS4</h2>
       <p class="hint">IP do console na sua rede. No PS4: Configurações › Rede › Ver status da conexão.</p>
       <form class="addpath" id="cfg-ip-form">
-        <input type="text" id="cfg-ip" inputmode="decimal" placeholder="ex.: 192.168.0.200" autocomplete="off">
+        <input type="text" id="cfg-ip" class="mono" inputmode="decimal" placeholder="ex.: 192.168.0.200" autocomplete="off" aria-label="IP do PS4">
         <button class="btn primary" id="cfg-ip-save">Salvar</button>
         <button type="button" class="btn" id="cfg-test">Testar conexão</button>
       </form>
@@ -86,9 +111,9 @@
       <p class="hint">Os PKGs destas pastas (e das subpastas) aparecem na Biblioteca.</p>
       <ul class="paths" id="cfg-folders"></ul>
       <form class="addpath" id="cfg-folder-form">
-        <input type="text" id="cfg-folder" placeholder="Caminho da pasta, ex.: E:\Jogos\PS4" autocomplete="off">
+        <input type="text" id="cfg-folder" placeholder="Caminho da pasta, ex.: E:\Jogos\PS4" autocomplete="off" aria-label="Caminho da pasta">
+        <button type="button" class="btn icon" id="cfg-folder-pick" data-pick="folder" hidden aria-label="Escolher pasta" title="Escolher pasta"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg></button>
         <button class="btn">Adicionar pasta</button>
-        <button type="button" class="btn" id="cfg-folder-pick" data-pick="folder" hidden>Escolher pasta</button>
       </form>
     </div>
     <div class="panel">
@@ -96,9 +121,9 @@
       <p class="hint">PKGs fora das pastas cadastradas.</p>
       <ul class="paths" id="cfg-files"></ul>
       <form class="addpath" id="cfg-file-form">
-        <input type="text" id="cfg-file" placeholder="Caminho do arquivo .pkg" autocomplete="off">
+        <input type="text" id="cfg-file" placeholder="Caminho do arquivo .pkg" autocomplete="off" aria-label="Caminho do arquivo">
+        <button type="button" class="btn icon" id="cfg-file-pick" data-pick="files" hidden aria-label="Escolher arquivos" title="Escolher arquivos"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></button>
         <button class="btn">Adicionar arquivo</button>
-        <button type="button" class="btn" id="cfg-file-pick" data-pick="files" hidden>Escolher arquivos</button>
       </form>
     </div>
   </section>

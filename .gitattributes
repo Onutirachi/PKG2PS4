@@ -4,3 +4,4 @@
 *.bin binary
 *.pkg binary
 *.ps1 text eol=crlf
+*.woff2 binary

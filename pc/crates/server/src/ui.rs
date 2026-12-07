@@ -12,6 +12,26 @@ const CSS: &str = include_str!("../ui/app.css");
 const JS: &str = include_str!("../ui/app.js");
 const ICON: &str = include_str!("../ui/icon.svg");
 
+/// Fontes IBM Plex (OFL, `ui/fonts/OFL.txt`), só o subconjunto latino: a página funciona sem internet.
+const FONTS: [(&str, &[u8]); 4] = [
+    (
+        "plex-sans-400.woff2",
+        include_bytes!("../ui/fonts/plex-sans-400.woff2"),
+    ),
+    (
+        "plex-sans-600.woff2",
+        include_bytes!("../ui/fonts/plex-sans-600.woff2"),
+    ),
+    (
+        "plex-condensed-600.woff2",
+        include_bytes!("../ui/fonts/plex-condensed-600.woff2"),
+    ),
+    (
+        "plex-mono-500.woff2",
+        include_bytes!("../ui/fonts/plex-mono-500.woff2"),
+    ),
+];
+
 /// Carimbo da interface embutida (hash dos arquivos). Vai no `snapshot`: uma página aberta que vê um
 /// carimbo diferente depois de reconectar está com a interface velha e se recarrega.
 pub(crate) fn build_id() -> &'static str {
@@ -21,6 +41,10 @@ pub(crate) fn build_id() -> &'static str {
         let mut h = Sha256::new();
         for part in [INDEX, CSS, JS, ICON] {
             h.update(part.as_bytes());
+            h.update([0]);
+        }
+        for (_, bytes) in FONTS {
+            h.update(bytes);
             h.update([0]);
         }
         hex::encode(&h.finalize()[..8])
@@ -38,7 +62,7 @@ fn page(kind: &'static str, body: &'static str) -> impl IntoResponse {
 }
 
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    Router::new()
+    let mut router = Router::new()
         .route(
             "/",
             get(|| async { page("text/html; charset=utf-8", INDEX) }),
@@ -51,5 +75,20 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
             "/app.js",
             get(|| async { page("text/javascript; charset=utf-8", JS) }),
         )
-        .route("/icon.svg", get(|| async { page("image/svg+xml", ICON) }))
+        .route("/icon.svg", get(|| async { page("image/svg+xml", ICON) }));
+    for (name, bytes) in FONTS {
+        router = router.route(
+            &format!("/fonts/{name}"),
+            get(move || async move {
+                (
+                    [
+                        (header::CONTENT_TYPE, "font/woff2"),
+                        (header::CACHE_CONTROL, "no-cache"),
+                    ],
+                    bytes,
+                )
+            }),
+        );
+    }
+    router
 }
