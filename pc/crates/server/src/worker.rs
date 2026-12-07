@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use pkg2ps4_pkg::{PkgFile, PkgKind, header};
+use pkg2ps4_pkg::{PkgFile, PkgKind, PkgPart, header};
 use pkg2ps4_ps4::console::ResendPolicy;
 use pkg2ps4_ps4::errors::describe_console_error;
 use pkg2ps4_ps4::payload::{InstallRequest, PayloadClient, TaskOp, TaskProgress};
@@ -269,7 +269,14 @@ impl<C: Console> Worker<C> {
     ) -> Self {
         for job in queue.list() {
             if job.state.has_console_task() || job.state.is_active() {
-                register_file(&files, &job);
+                let parts = pkg2ps4_pkg::parts_on_disk(&job.path, job.size).unwrap_or_else(|e| {
+                    tracing::warn!("partes de {} não encontradas: {e}", job.path.display());
+                    vec![PkgPart {
+                        path: job.path.clone(),
+                        size: job.size,
+                    }]
+                });
+                register_file(&files, &job, parts);
             }
         }
         Self {
@@ -537,22 +544,11 @@ impl<C: Console> Worker<C> {
                 return self.finish(&id, JobState::Failed, Some(Text::same(e.to_string())), None);
             }
         };
-        if file.is_split() {
-            return self.finish(
-                &id,
-                JobState::Failed,
-                Some(text!(
-                    "PKG dividido em partes ainda não é suportado",
-                    "PKGs split into parts are not supported yet"
-                )),
-                None,
-            );
-        }
         let local_ip = match self.console.local_ip() {
             Ok(ip) => ip,
             Err(e) => return self.wait_for_console(&id, &e),
         };
-        let served = register_file(&self.files, job);
+        let served = register_file(&self.files, job, file.parts.clone());
         let url = format!(
             "http://{local_ip}:{}{}",
             self.config.file_port,
@@ -646,11 +642,15 @@ impl<C: Console> Worker<C> {
     }
 }
 
-fn register_file(files: &FileRegistry, job: &Job) -> Arc<crate::files::ServedFile> {
+/// Serve o PKG do item (as partes juntas, se dividido) no token dele.
+fn register_file(
+    files: &FileRegistry,
+    job: &Job,
+    parts: Vec<PkgPart>,
+) -> Arc<crate::files::ServedFile> {
     files.register_with_token(
         job.file_token.clone(),
-        job.path.clone(),
-        job.size,
+        parts,
         &format!("{}.pkg", job.content_id),
     )
 }
@@ -1099,7 +1099,7 @@ mod tests {
         let served = files
             .get(&job.file_token)
             .expect("volta a servir com o mesmo token");
-        assert_eq!(served.path, job.path);
+        assert_eq!(served.parts[0].path, job.path);
 
         s.console.set(task, job.size / 2, job.size);
         w.tick().await;
@@ -1107,5 +1107,42 @@ mod tests {
         assert_eq!(j.state, JobState::Transferring);
         assert!((j.progress.percent - 50.0).abs() < 0.01);
         assert_eq!(s.console.0.lock().installs.len(), 1, "não reinstala");
+    }
+
+    #[tokio::test]
+    async fn split_pkg_is_served_as_one_file() {
+        let s = setup();
+        let cid = "UP0001-CUSA00002_00-SPLITGAME0000001";
+        let sfo = SfoBuilder::new()
+            .text("TITLE", "Dividido")
+            .text("TITLE_ID", "CUSA00002")
+            .text("CONTENT_ID", cid)
+            .text("CATEGORY", "gd")
+            .text("VERSION", "01.00")
+            .build();
+        let pkg = PkgBuilder::new(cid).sfo(sfo).body(8192).build();
+        let cut = pkg.len() - 3000;
+        let first = s.dir.join("Dividido_0.pkg");
+        std::fs::write(&first, &pkg[..cut]).unwrap();
+        std::fs::write(s.dir.join("Dividido_1.pkg"), &pkg[cut..]).unwrap();
+        let file = PkgFile::open(&first).unwrap();
+        assert!(file.is_split());
+        let job = s.queue.add(NewJob::from_pkg(&file)).unwrap();
+        assert_eq!(job.size, pkg.len() as u64);
+
+        let mut w = s.worker();
+        w.tick().await;
+        assert_eq!(s.state(&job.id).state, JobState::Transferring);
+        assert_eq!(s.console.0.lock().installs[0].size, job.size);
+        let served = s.files.get(&job.file_token).expect("arquivo servido");
+        assert_eq!((served.parts.len(), served.size), (2, job.size));
+        s.queue.save();
+
+        // ao reabrir, volta a servir as duas partes no mesmo token
+        let queue = Arc::new(Queue::open(&s.dir.join("queue.json")).unwrap());
+        let files = FileRegistry::new();
+        let _w = Worker::new(queue, s.console.clone(), files.clone(), config());
+        let served = files.get(&job.file_token).expect("volta a servir");
+        assert_eq!((served.parts.len(), served.size), (2, job.size));
     }
 }

@@ -281,11 +281,7 @@ impl PkgFile {
             size,
         };
         let expected = info.header.package_size;
-        let parts = if expected > size {
-            collect_split_parts(first, expected)?
-        } else {
-            vec![first]
-        };
+        let parts = parts_from(first, expected)?;
         Ok(Self { parts, info })
     }
 
@@ -319,6 +315,25 @@ pub fn is_secondary_part(path: &Path) -> bool {
             path.with_file_name(format!("{prefix}_0.{ext}")).is_file()
         }
         _ => false,
+    }
+}
+
+/// Partes de um PKG de `expected` bytes cuja primeira parte é `path`, sem ler o cabeçalho (para
+/// quem já sabe o tamanho, como a fila ao reabrir). Um arquivo só quando ele já tem o tamanho todo.
+pub fn parts_on_disk(path: &Path, expected: u64) -> Result<Vec<PkgPart>, Error> {
+    let size = std::fs::metadata(path)?.len();
+    let first = PkgPart {
+        path: path.to_path_buf(),
+        size,
+    };
+    parts_from(first, expected)
+}
+
+fn parts_from(first: PkgPart, expected: u64) -> Result<Vec<PkgPart>, Error> {
+    if expected > first.size {
+        collect_split_parts(first, expected)
+    } else {
+        Ok(vec![first])
     }
 }
 
@@ -511,6 +526,10 @@ mod tests {
         assert_eq!(file.total_size(), total);
         assert!(is_secondary_part(&dir.path().join("JOGO_2.pkg")));
         assert!(!is_secondary_part(&dir.path().join("JOGO_0.pkg")));
+        assert_eq!(
+            parts_on_disk(&dir.path().join("JOGO_0.pkg"), total).unwrap(),
+            file.parts
+        );
 
         // Arquivo único menor que o declarado: download incompleto, não PKG dividido.
         std::fs::copy(dir.path().join("JOGO_0.pkg"), dir.path().join("jogo.pkg")).unwrap();

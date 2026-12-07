@@ -31,8 +31,9 @@ A ordem ataca primeiro o maior risco (payload no console) e o que dá para testa
 ## Fase 3 — Servidor de arquivos e orquestração (PC)
 - [x] T030 Servidor de arquivos: Range completo, HEAD, 416, query string ignorada, tokens aleatórios,
       contagem de bytes por intervalos distintos. Testes.
-- [ ] T031 Cliente do payload + envio ao BinLoader + códigos de erro BGFT em português. Testes com payload
-      simulado.
+- [x] T031 Cliente do payload + envio ao BinLoader + códigos de erro BGFT em português. Testes com payload
+      simulado. (`ps4::payload`, `ps4::binloader`, `ps4::errors`; `ensure_payload_on` com portas
+      escolhidas e testes de ponta a ponta com BinLoader e payload simulados. Spec, Decisões T031.)
 - [x] T032 Fila e máquina de estados das tarefas; persistência em disco; retomada após reiniciar o servidor.
       (`server::jobs` + `server::worker`, testado com console simulado.)
 - [x] T033 Consulta de progresso no console (1 s) + progresso do lado do PC; eventos SSE.

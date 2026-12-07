@@ -2,6 +2,9 @@
 //!
 //! Cada arquivo servido ganha um token aleatório (não derivado do caminho). O registro guarda, por
 //! arquivo, quais bytes já foram enviados (sem contar repetidos), para medir progresso e velocidade.
+//!
+//! PKG dividido (`_0.pkg`, `_1.pkg`…) é servido como um arquivo só: as partes ficam uma depois da
+//! outra e um Range pode atravessá-las. O console recebe um PKG comum (spec, Decisões T034).
 
 use std::collections::HashMap;
 use std::io::SeekFrom;
@@ -17,6 +20,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use futures_util::StreamExt;
 use parking_lot::Mutex;
+use pkg2ps4_pkg::PkgPart;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
@@ -29,7 +33,9 @@ const CHUNK: usize = 256 * 1024;
 #[derive(Debug)]
 pub struct ServedFile {
     pub token: String,
-    pub path: PathBuf,
+    /// Partes em ordem; um arquivo comum tem uma só.
+    pub parts: Vec<PkgPart>,
+    /// Soma das partes.
     pub size: u64,
     /// Nome que aparece no fim da URL (só para leitura humana).
     pub url_name: String,
@@ -87,24 +93,28 @@ impl FileRegistry {
         Arc::new(Self::default())
     }
 
-    /// Registra um arquivo e devolve a entrada (com token novo).
-    pub fn register(&self, path: PathBuf, size: u64, url_name: &str) -> Arc<ServedFile> {
+    /// Registra um arquivo (ou as partes de um PKG dividido) e devolve a entrada (com token novo).
+    pub fn register(&self, parts: Vec<PkgPart>, url_name: &str) -> Arc<ServedFile> {
         let token = uuid::Uuid::new_v4().simple().to_string();
-        self.register_with_token(token, path, size, url_name)
+        self.register_with_token(token, parts, url_name)
+    }
+
+    /// Registra um arquivo inteiro de `size` bytes.
+    pub fn register_single(&self, path: PathBuf, size: u64, url_name: &str) -> Arc<ServedFile> {
+        self.register(vec![PkgPart { path, size }], url_name)
     }
 
     /// Registra com um token conhecido (ex.: restaurado do disco após reiniciar).
     pub fn register_with_token(
         &self,
         token: String,
-        path: PathBuf,
-        size: u64,
+        parts: Vec<PkgPart>,
         url_name: &str,
     ) -> Arc<ServedFile> {
         let file = Arc::new(ServedFile {
             token: token.clone(),
-            path,
-            size,
+            size: parts.iter().map(|p| p.size).sum(),
+            parts,
             url_name: sanitize_name(url_name),
             stats: Mutex::default(),
         });
@@ -204,33 +214,55 @@ async fn serve(
         return (status, response_headers).into_response();
     }
 
-    let mut f = match tokio::fs::File::open(&file.path).await {
-        Ok(f) => f,
-        Err(e) => {
-            tracing::error!(path = %file.path.display(), "não foi possível abrir: {e}");
-            return StatusCode::NOT_FOUND.into_response();
+    // Abre já todas as partes do trecho pedido (poucas), para responder 404 antes de começar.
+    let mut readers = Vec::new();
+    for (path, offset, n) in segments(&file.parts, start, len) {
+        let mut f = match tokio::fs::File::open(path).await {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::error!(path = %path.display(), "não foi possível abrir: {e}");
+                return StatusCode::NOT_FOUND.into_response();
+            }
+        };
+        if let Err(e) = f.seek(SeekFrom::Start(offset)).await {
+            tracing::error!(path = %path.display(), "seek falhou: {e}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
-    };
-    if let Err(e) = f.seek(SeekFrom::Start(start)).await {
-        tracing::error!(path = %file.path.display(), "seek falhou: {e}");
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        readers.push(ReaderStream::with_capacity(f.take(n), CHUNK));
     }
 
     file.stats.lock().active += 1;
     let guard = ActiveGuard(file.clone());
     let mut pos = start;
-    let stream = ReaderStream::with_capacity(f.take(len), CHUNK).map(move |chunk| {
-        if let Ok(bytes) = &chunk {
-            let n = bytes.len() as u64;
-            let mut s = guard.0.stats.lock();
-            s.coverage.add(pos, pos + n);
-            s.bytes_sent += n;
-            s.last_activity = Some(Instant::now());
-            pos += n;
-        }
-        chunk
-    });
+    let stream = futures_util::stream::iter(readers)
+        .flatten()
+        .map(move |chunk| {
+            if let Ok(bytes) = &chunk {
+                let n = bytes.len() as u64;
+                let mut s = guard.0.stats.lock();
+                s.coverage.add(pos, pos + n);
+                s.bytes_sent += n;
+                s.last_activity = Some(Instant::now());
+                pos += n;
+            }
+            chunk
+        });
     (status, response_headers, Body::from_stream(stream)).into_response()
+}
+
+/// Divide o trecho `[start, start + len)` do arquivo lógico em (parte, posição nela, bytes).
+fn segments(parts: &[PkgPart], start: u64, len: u64) -> Vec<(&std::path::Path, u64, u64)> {
+    let end = start + len;
+    let mut out = Vec::new();
+    let mut base = 0;
+    for p in parts {
+        let (a, b) = (start.max(base), end.min(base + p.size));
+        if a < b {
+            out.push((p.path.as_path(), a - base, b - a));
+        }
+        base += p.size;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -253,7 +285,7 @@ mod tests {
         let path = dir.path().join("jogo.pkg");
         std::fs::write(&path, data).unwrap();
         let registry = FileRegistry::new();
-        let file = registry.register(path, data.len() as u64, "UP0001-CUSA12345_00-X Y.pkg");
+        let file = registry.register_single(path, data.len() as u64, "UP0001-CUSA12345_00-X Y.pkg");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = router(registry.clone());
@@ -374,5 +406,110 @@ mod tests {
         }
         assert_eq!(joined, data);
         assert_eq!(file.stats().distinct_bytes, 2_000_000);
+    }
+
+    /// Serve `data` dividido nos tamanhos dados (`JOGO_0.pkg`, `JOGO_1.pkg`…).
+    async fn setup_split(
+        data: &[u8],
+        sizes: &[usize],
+    ) -> (String, Arc<ServedFile>, tempfile::TempDir) {
+        assert_eq!(sizes.iter().sum::<usize>(), data.len());
+        let dir = tempfile::tempdir().unwrap();
+        let mut parts = Vec::new();
+        let mut at = 0;
+        for (i, &n) in sizes.iter().enumerate() {
+            let path = dir.path().join(format!("JOGO_{i}.pkg"));
+            std::fs::write(&path, &data[at..at + n]).unwrap();
+            parts.push(PkgPart {
+                path,
+                size: n as u64,
+            });
+            at += n;
+        }
+        let registry = FileRegistry::new();
+        let file = registry.register(parts, "UP0001-CUSA12345_00-X.pkg");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router(registry.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), file, dir)
+    }
+
+    #[test]
+    fn segments_cross_parts() {
+        let p = |n: &str, size| PkgPart {
+            path: PathBuf::from(n),
+            size,
+        };
+        let parts = [p("a", 10), p("vazia", 0), p("b", 5), p("c", 10)];
+        let seg = |s, l| {
+            segments(&parts, s, l)
+                .into_iter()
+                .map(|(path, o, n)| (path.to_str().unwrap().to_owned(), o, n))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            seg(0, 25),
+            [("a".into(), 0, 10), ("b".into(), 0, 5), ("c".into(), 0, 10)]
+        );
+        assert_eq!(
+            seg(8, 10),
+            [("a".into(), 8, 2), ("b".into(), 0, 5), ("c".into(), 0, 3)]
+        );
+        assert_eq!(seg(10, 5), [("b".into(), 0, 5)]);
+        assert_eq!(seg(24, 1), [("c".into(), 9, 1)]);
+    }
+
+    #[tokio::test]
+    async fn serves_split_pkg_as_one_file() {
+        let data = pattern(1_000_000);
+        let (base, file, dir) = setup_split(&data, &[400_000, 350_000, 250_000]).await;
+        assert_eq!(file.size, 1_000_000);
+        let url = format!("{base}{}", file.url_path());
+
+        let r = get(&url, None).await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["content-length"], "1000000");
+        assert_eq!(&r.bytes().await.unwrap()[..], &data[..]);
+
+        // atravessa as três partes
+        let r = get(&url, Some("bytes=399990-750009")).await;
+        assert_eq!(r.status(), 206);
+        assert_eq!(r.headers()["content-range"], "bytes 399990-750009/1000000");
+        assert_eq!(&r.bytes().await.unwrap()[..], &data[399_990..=750_009]);
+
+        // exatamente na divisa
+        let r = get(&url, Some("bytes=750000-750003")).await;
+        assert_eq!(&r.bytes().await.unwrap()[..], &data[750_000..750_004]);
+        let r = get(&url, Some("bytes=-10")).await;
+        assert_eq!(&r.bytes().await.unwrap()[..], &data[999_990..]);
+        let r = get(&url, Some("bytes=1000000-")).await;
+        assert_eq!(r.status(), 416);
+
+        // em paralelo, cada pedido pegando um pedaço de duas partes
+        let tasks: Vec<_> = [(0, 449_999), (450_000, 799_999), (800_000, 999_999)]
+            .into_iter()
+            .map(|(a, b)| {
+                let url = url.clone();
+                tokio::spawn(async move {
+                    get(&url, Some(&format!("bytes={a}-{b}")))
+                        .await
+                        .bytes()
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let mut joined = Vec::new();
+        for t in tasks {
+            joined.extend_from_slice(&t.await.unwrap());
+        }
+        assert_eq!(joined, data);
+        assert_eq!(file.stats().distinct_bytes, 1_000_000);
+
+        // parte sumiu do disco: 404 para o trecho que precisa dela
+        std::fs::remove_file(dir.path().join("JOGO_2.pkg")).unwrap();
+        assert_eq!(get(&url, Some("bytes=0-99")).await.status(), 206);
+        assert_eq!(get(&url, Some("bytes=749990-750009")).await.status(), 404);
     }
 }

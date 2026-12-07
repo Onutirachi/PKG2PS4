@@ -48,7 +48,8 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   e espera ele subir. O usuário vê cada etapa.
 - O PC passa ao payload os metadados já lidos (content_id, tipo, tamanho, título, URL do ícone), então o
   payload não precisa ler o PKG.
-- PKG dividido: o PC serve um manifesto JSON estilo CDN e passa a URL dele ao console.
+- PKG dividido: o PC serve as partes como um arquivo só (uma URL, Range atravessando as partes); o
+  console recebe um PKG comum. (Antes: manifesto JSON estilo CDN; trocado em 2026-12-07, ver a mini-spec pkg-dividido-arquivo-unico.)
 - Resposta do console é sempre verificada; erros do BGFT viram mensagens claras em português
   (ex.: 0x80990015 → "já existe uma tarefa antiga deste conteúdo; remova em Notificações > Downloads").
 - Ações por item: pausar, retomar, cancelar (stop + unregister), tentar de novo.
@@ -251,6 +252,10 @@ Inspirado no PS4-rPKG (`reference/`), mas reescrito do zero, sem código nem bin
   dar ao diálogo a janela em primeiro plano como dona (`GetForegroundWindow`; validado: abre na frente).
   Para isso o lint `unsafe_code` passou de `forbid` para `deny`, com `allow` só nas duas funções de
   `dialog::foreground`.
+- 2026-12-07 (T031): `ps4::console::ensure_payload_on` recebe as portas (`Ports`: payload, BinLoader,
+  espera depois do envio); `ensure_payload` usa as reais. Testes de ponta a ponta com BinLoader e
+  payload simulados em 127.0.0.1: usa o que responde sem enviar; envia e espera subir; envio sem
+  resposta não se repete (`Spent`); BinLoader fechado não gasta a tentativa; `--force` encerra o antigo.
 
 ## Mini-specs desta versão
 Mudanças que não estavam no plano inicial, cada uma com spec própria:

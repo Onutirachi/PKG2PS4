@@ -17,15 +17,35 @@ use tokio::net::TcpStream;
 
 use pkg2ps4_text::{Localized, Text, text};
 
-use crate::PAYLOAD_PORT;
 use crate::binloader;
 use crate::payload::{Health, PayloadClient};
+use crate::{PAYLOAD_PORT, PAYLOAD_PORTS};
 
 /// Quanto esperar o payload responder sozinho depois que o console volta à rede.
 pub const WAKE_WAIT: Duration = Duration::from_secs(20);
 
 /// Quanto esperar o payload responder depois de enviado.
 const SEND_WAIT: Duration = Duration::from_secs(15);
+
+/// Onde procurar o payload e o BinLoader, e quanto esperar depois do envio. O padrão são as portas
+/// reais; os testes usam portas livres em 127.0.0.1.
+#[derive(Debug, Clone)]
+pub struct Ports {
+    /// Portas do nosso payload; a primeira também serve para ver se o console está na rede.
+    pub payload: Vec<u16>,
+    pub binloader: Vec<u16>,
+    pub send_wait: Duration,
+}
+
+impl Default for Ports {
+    fn default() -> Self {
+        Self {
+            payload: PAYLOAD_PORTS.to_vec(),
+            binloader: binloader::BINLOADER_PORTS.to_vec(),
+            send_wait: SEND_WAIT,
+        }
+    }
+}
 
 /// Erro ao preparar o console. `Display` em português; [`Localized::text`] nas duas línguas.
 #[derive(Debug, thiserror::Error)]
@@ -191,8 +211,19 @@ pub async fn ensure_payload(
     policy: &mut ResendPolicy,
     report: &(dyn Fn(Text) + Send + Sync),
 ) -> Result<PayloadClient, Error> {
+    ensure_payload_on(ip, &Ports::default(), force, policy, report).await
+}
+
+/// [`ensure_payload`] com portas escolhidas.
+pub async fn ensure_payload_on(
+    ip: IpAddr,
+    ports: &Ports,
+    force: bool,
+    policy: &mut ResendPolicy,
+    report: &(dyn Fn(Text) + Send + Sync),
+) -> Result<PayloadClient, Error> {
     let wanted = binloader::PAYLOAD_VERSION.trim();
-    let found = PayloadClient::discover(ip).await;
+    let found = PayloadClient::discover_on(ip, &ports.payload).await;
     if !force {
         if let Some((client, h)) = pick(found) {
             policy.answered();
@@ -207,7 +238,7 @@ pub async fn ensure_payload(
             }
             return Ok(client);
         }
-        let host = probe_host(ip).await;
+        let host = probe_host_at(SocketAddr::new(ip, ports.payload[0])).await;
         policy.may_send(Instant::now(), host)?;
     } else {
         for (client, h) in &found {
@@ -244,7 +275,7 @@ pub async fn ensure_payload(
     ));
     let sent = binloader::send(
         ip,
-        &binloader::BINLOADER_PORTS,
+        &ports.binloader,
         binloader::PAYLOAD,
         Duration::from_secs(3),
     )
@@ -266,7 +297,7 @@ pub async fn ensure_payload(
     ));
     let start = Instant::now();
     loop {
-        let found = PayloadClient::discover(ip).await;
+        let found = PayloadClient::discover_on(ip, &ports.payload).await;
         if let Some((client, _)) = found.into_iter().find(|(_, h)| h.version == wanted) {
             policy.answered();
             let base = client.base();
@@ -276,7 +307,7 @@ pub async fn ensure_payload(
             ));
             return Ok(client);
         }
-        if start.elapsed() > SEND_WAIT {
+        if start.elapsed() > ports.send_wait {
             return Err(Error::NoResponse(ip));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -379,5 +410,183 @@ mod tests {
             l.local_addr().unwrap()
         };
         assert_eq!(probe_host_at(addr).await, Host::Up);
+    }
+
+    // --- ponta a ponta com BinLoader e payload simulados (T031) ---
+
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use tokio::io::AsyncReadExt;
+
+    const LOCAL: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
+    fn free_port() -> u16 {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    }
+
+    fn test_ports(binloader: u16) -> Ports {
+        Ports {
+            payload: vec![free_port(), free_port()],
+            binloader: vec![binloader],
+            send_wait: Duration::from_millis(1500),
+        }
+    }
+
+    /// Payload falso na porta dada; `shut` vira true quando pedem `/api/shutdown`.
+    async fn fake_payload(port: u16, version: &'static str, shut: Arc<AtomicBool>) {
+        let router = Router::new()
+            .route(
+                "/health",
+                get(move || async move {
+                    Json(serde_json::json!({"ok":true,"service":"pkg2ps4","version":version}))
+                }),
+            )
+            .route(
+                "/api/shutdown",
+                post(move || async move {
+                    shut.store(true, Ordering::SeqCst);
+                    Json(serde_json::json!({"ok":true}))
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind((LOCAL, port)).await.unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    }
+
+    /// BinLoader falso: guarda quantos envios recebeu e, se `start_on` vier, sobe o payload nessa
+    /// porta quando os bytes recebidos forem o payload embutido inteiro.
+    async fn fake_binloader(start_on: Option<u16>) -> (u16, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind((LOCAL, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = count.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut got = Vec::new();
+                sock.read_to_end(&mut got).await.unwrap();
+                seen.fetch_add(1, Ordering::SeqCst);
+                if let (Some(p), true) = (start_on, got == binloader::PAYLOAD) {
+                    let wanted: &'static str = binloader::PAYLOAD_VERSION.trim();
+                    fake_payload(p, wanted, Arc::default()).await;
+                }
+            }
+        });
+        (port, count)
+    }
+
+    fn collect() -> (
+        Arc<std::sync::Mutex<Vec<String>>>,
+        impl Fn(Text) + Send + Sync,
+    ) {
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let l = log.clone();
+        (log, move |t: Text| l.lock().unwrap().push(t.pt))
+    }
+
+    #[tokio::test]
+    async fn uses_running_payload_without_sending() {
+        let (bl, sends) = fake_binloader(None).await;
+        let ports = test_ports(bl);
+        fake_payload(ports.payload[1], "0.0.1", Arc::default()).await;
+        let (log, report) = collect();
+        let mut policy = ResendPolicy::default();
+        let client = ensure_payload_on(LOCAL, &ports, false, &mut policy, &report)
+            .await
+            .unwrap();
+        assert!(client.base().ends_with(&format!(":{}", ports.payload[1])));
+        assert_eq!(
+            sends.load(Ordering::SeqCst),
+            0,
+            "nunca envia se algum responde"
+        );
+        assert!(
+            log.lock().unwrap()[0].contains("usando o payload 0.0.1"),
+            "{:?}",
+            log.lock().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn sends_when_none_answers_and_waits_for_it() {
+        let ports0 = test_ports(0);
+        let (bl, sends) = fake_binloader(Some(ports0.payload[0])).await;
+        let ports = Ports {
+            binloader: vec![bl],
+            ..ports0
+        };
+        let (log, report) = collect();
+        let mut policy = ResendPolicy::default();
+        let client = ensure_payload_on(LOCAL, &ports, false, &mut policy, &report)
+            .await
+            .unwrap();
+        assert!(client.base().ends_with(&format!(":{}", ports.payload[0])));
+        assert_eq!(sends.load(Ordering::SeqCst), 1);
+        let log = log.lock().unwrap();
+        assert!(log[0].starts_with("enviando o payload"), "{log:?}");
+        assert!(log.last().unwrap().contains("pronto em"), "{log:?}");
+        // respondeu: a política volta ao normal
+        assert!(policy.may_send(Instant::now(), Host::Up).is_ok());
+    }
+
+    #[tokio::test]
+    async fn payload_that_never_answers_is_sent_only_once() {
+        let (bl, sends) = fake_binloader(None).await;
+        let ports = test_ports(bl);
+        let (_log, report) = collect();
+        let mut policy = ResendPolicy::default();
+        let err = ensure_payload_on(LOCAL, &ports, false, &mut policy, &report)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::NoResponse(_)), "{err}");
+        let err = ensure_payload_on(LOCAL, &ports, false, &mut policy, &report)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Spent), "{err}");
+        assert_eq!(sends.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn binloader_closed_does_not_spend_the_attempt() {
+        let ports = test_ports(free_port());
+        let (_log, report) = collect();
+        let mut policy = ResendPolicy::default();
+        let err = ensure_payload_on(LOCAL, &ports, false, &mut policy, &report)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::BinLoader(binloader::Error::Unreachable { .. })),
+            "{err}"
+        );
+        assert!(err.to_string().contains("BinLoader não respondeu"), "{err}");
+        assert!(policy.may_send(Instant::now(), Host::Up).is_ok());
+    }
+
+    #[tokio::test]
+    async fn force_shuts_down_the_old_one_and_sends() {
+        let ports0 = test_ports(0);
+        let (bl, sends) = fake_binloader(Some(ports0.payload[0])).await;
+        let ports = Ports {
+            binloader: vec![bl],
+            ..ports0
+        };
+        let shut = Arc::new(AtomicBool::new(false));
+        fake_payload(ports.payload[1], "0.0.1", shut.clone()).await;
+        let (log, report) = collect();
+        let mut policy = ResendPolicy::default();
+        let client = ensure_payload_on(LOCAL, &ports, true, &mut policy, &report)
+            .await
+            .unwrap();
+        assert!(shut.load(Ordering::SeqCst), "pediu para o antigo encerrar");
+        assert_eq!(sends.load(Ordering::SeqCst), 1);
+        assert!(client.base().ends_with(&format!(":{}", ports.payload[0])));
+        assert!(
+            log.lock().unwrap()[0].contains("payload 0.0.1 encerrado"),
+            "{:?}",
+            log.lock().unwrap()
+        );
     }
 }

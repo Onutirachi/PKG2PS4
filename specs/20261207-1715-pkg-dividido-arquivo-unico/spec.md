@@ -14,4 +14,11 @@ atravessando as partes; o console recebe um PKG comum, caminho já validado com 
 - Ao reabrir o `serve`, o item acha as partes de novo.
 
 ## Decisões
-- (nenhuma ainda)
+- 2026-12-07 (T034): **PKG dividido vai como um arquivo só, não por manifesto CDN** (escolha do usuário).
+  O formato do manifesto (`packageDigest`, `hashValue` de cada parte) nunca foi conferido num console, e
+  o caminho de um arquivo grande por URL única já está validado (CoD 32,5 GB, Crash 22,7 GB). O
+  `server::files::ServedFile` guarda as partes (`PkgPart`) em ordem; cada pedido com Range vira trechos
+  por parte, abertos antes de responder (parte sumida = 404). Progresso do PC (bytes distintos) não muda.
+  Ao reabrir o `serve`, o worker acha as partes pelo caminho e tamanho do item
+  (`pkg2ps4_pkg::parts_on_disk`, sem reler o cabeçalho). `pkg2ps4 install` também aceita a parte `_0`.
+  Falta validar no console (`[PS4]`): nenhum PKG da pasta de teste é dividido; dividir um pequeno à mão.

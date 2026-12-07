@@ -91,7 +91,7 @@ pub struct Health {
 /// Pedido de instalação.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct InstallRequest {
-    /// URL do PKG (servida pelo PC), ou do manifesto JSON se dividido.
+    /// URL do PKG servida pelo PC (PKG dividido vem como um arquivo só).
     pub url: String,
     pub content_id: String,
     pub title: String,
@@ -151,7 +151,7 @@ struct Reply {
     error_code: Option<u32>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct PayloadClient {
     base: String,
     http: reqwest::Client,
@@ -169,7 +169,12 @@ impl PayloadClient {
 
     /// Procura nossos payloads em todas as portas possíveis (em paralelo).
     pub async fn discover(ip: IpAddr) -> Vec<(PayloadClient, Health)> {
-        let checks = PAYLOAD_PORTS.map(|port| async move {
+        Self::discover_on(ip, &PAYLOAD_PORTS).await
+    }
+
+    /// [`Self::discover`] nas portas dadas, na ordem dada.
+    pub async fn discover_on(ip: IpAddr, ports: &[u16]) -> Vec<(PayloadClient, Health)> {
+        let checks = ports.iter().map(|&port| async move {
             let client = Self::at(ip, port);
             client.health().await.ok().map(|h| (client, h))
         });

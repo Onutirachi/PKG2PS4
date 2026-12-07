@@ -21,9 +21,6 @@ pub async fn ensure_payload(ip: IpAddr, force: bool) -> anyhow::Result<PayloadCl
 
 pub async fn run(ip: IpAddr, path: &Path, port: u16, no_icon: bool) -> anyhow::Result<()> {
     let file = PkgFile::open(path).context("falha ao ler o PKG")?;
-    if file.is_split() {
-        bail!("PKG dividido ainda não é suportado pela linha de comando");
-    }
     let info = &file.info;
     let title = info
         .title(None)
@@ -39,17 +36,19 @@ pub async fn run(ip: IpAddr, path: &Path, port: u16, no_icon: bool) -> anyhow::R
         info.content_id(),
         file.total_size() as f64 / 1e9
     );
+    if file.is_split() {
+        println!(
+            "PKG dividido em {} partes, servido como um arquivo só",
+            file.parts.len()
+        );
+    }
 
     let client = ensure_payload(ip, false).await?;
 
     // Servidor de arquivos na rede local.
     let pc_ip = local_ip_towards(ip)?;
     let registry = FileRegistry::new();
-    let served = registry.register(
-        file.parts[0].path.clone(),
-        file.total_size(),
-        &format!("{}.pkg", info.content_id()),
-    );
+    let served = registry.register(file.parts.clone(), &format!("{}.pkg", info.content_id()));
     let listener = tokio::net::TcpListener::bind(SocketAddr::new("0.0.0.0".parse()?, port))
         .await
         .with_context(|| format!("porta {port} ocupada no PC"))?;

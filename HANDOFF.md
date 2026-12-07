@@ -14,7 +14,7 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   ~15 min, então evitar qualquer coisa que exija reiniciar). No **Wi-Fi 5 GHz, IP 192.168.0.200**
   (24–39 MB/s); pelo cabo (192.168.0.92) fica em 100 Mbit/s por limitação física (research §11).
   PKGs de teste em `E:\Games\Games\#Downloads\PS4` (só leitura).
-- Feito: T001, T002, T010–T014, T020–T025, T030, T032, T033, T040–T044, T036, T050–T056, T058, T059.
+- Feito: T001, T002, T010–T014, T020–T025, T030–T033, T040–T044, T036, T050–T056, T058, T059.
 - Payload 0.2.2 no console (12850): 1 thread de escuta + 4 de trabalho, rotas exatas (`/health`, `/api/install`,
   `/api/task/{progress,pause,resume,stop,unregister}`, `/api/app/exists`, `PUT /api/icon/<cid>`,
   `/api/shutdown`), log em `/data/pkg2ps4-payload.log`.
@@ -31,6 +31,13 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   "console na rede" pela 12850 (RST), nunca pela 9090 (research §13).
 
 ## Próximo passo
+- **T031 feito** (spec, Decisões 2026-12-07 T031): `ps4::console::ensure_payload_on` com `Ports`
+  escolhidas; testes de ponta a ponta com BinLoader e payload simulados.
+- **T034 feito no PC, falta o console** (spec, Decisões 2026-12-07 T034): PKG dividido vai como **um
+  arquivo só** (decisão do usuário, no lugar do manifesto CDN): `ServedFile.parts`, Range atravessando
+  as partes, worker reabre pelas partes (`pkg2ps4_pkg::parts_on_disk`), `pkg2ps4 install` aceita `_0`.
+  Para validar: copiar um PKG pequeno (DLC) para uma pasta de teste, dividir em `X_0.pkg`/`X_1.pkg`
+  (divisão crua de bytes) e instalar pela página ou por `pkg2ps4 install`.
 - **T054 feito** (spec, Decisões 2026-12-07 T054): "Procurar PS4" nas Configurações (lista com nome, IP,
   FW, Ligado/Em repouso, Usar este); sem IP salvo a página procura sozinha e a faixa do topo oferece
   "Usar este"; o `serve` guarda `host-id`/nome e troca o IP sozinho quando o console some e reaparece
@@ -74,7 +81,8 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   cópia por FTP + instalação local. Precisa do console.
 - T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente
   do navegador (janela em primeiro plano como dona; `unsafe_code` agora `deny` com `allow` local).
-- **Próximo**: T031/T034 e o T060; T035 (DLC só licença) quando o console estiver à mão.
+- **Próximo**: com o console à mão, validar o T034 (PKG dividido), o T035 (DLC só licença) e o T060
+  (aceite). Sem console: T061 (README, release, ícone) e T062.
 - Python no Windows: gravar com `newline=''` (senão vira CRLF).
 - Linux: mandar o tar por um `ssh … "cat > /tmp/pc.tgz"` separado e só depois rodar o script com
   `bash -s` (os dois no mesmo stdin = código não chega). Em `~/pkg2ps4-build/src/` fica o **conteúdo** de
