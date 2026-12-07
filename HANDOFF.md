@@ -7,6 +7,7 @@ Atualizado: 2026-12-07 (-03:00)
 - [Interface em pt-BR e inglês](specs/20261207-1136-idiomas-pt-en/spec.md) — em andamento
 - [Revisão de design da interface](specs/20261207-1136-revisao-design/spec.md) — em andamento
 - [DLC só licença](specs/20261207-1136-dlc-so-licenca/spec.md) — em andamento
+- [Payload preso sem porta (EADDRINUSE)](specs/20261207-1309-payload-porta-presa/spec.md) — em andamento
 
 Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) — status: em revisão pelo usuário
 (já autorizou começar).
@@ -48,6 +49,9 @@ Base: [specs/20261206-1732-pkg2ps4-v1](specs/20261206-1732-pkg2ps4-v1/spec.md) �
   Os textos estão espalhados em `app.js`/`index.html`; o servidor também manda textos em português
   (erros, `kind` como "DLC (licença)", que a página usa para reconhecer DLC só licença: trocar por um
   campo próprio se o T056 traduzir o `kind`). Depois T057 (skill design-critique).
+- **T036 novo (bug do payload)**: a 1ª tentativa da base do Spider-Man falhou porque o payload perdeu a
+  porta 12850 e não conseguiu reabri-la (EADDRINUSE, sem `SO_REUSEADDR`); o PC mandou um 2º payload
+  (12851). Hoje há **duas instâncias** no console até reiniciar o PS4. Detalhes em tasks.md T036.
 - T035 novo: DLC só licença (AL) recusada com 0x80990004 (Shadow of the Colossus LifeSword); testar
   cópia por FTP + instalação local. Precisa do console.
 - T053 feito e validado: diálogo do `rfd` pela `POST /api/library/pick`, só no próprio PC, abre na frente
