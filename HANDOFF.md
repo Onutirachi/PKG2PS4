@@ -29,8 +29,31 @@ Atualizado: 2026-12-07 (-03:00)
 ## Próximo passo
 - T062: `cargo test` no Windows e no Linux e teste de fumaça do executável de release (musl) no Linux:
   abre, serve a página em 12870, sem navegador (sem DISPLAY). Não precisa do console.
-- Pendente do usuário: dar duplo clique no `pkg2ps4.exe` de release (abre o navegador; o firewall vai
-  perguntar, porque é um caminho novo) e conferir o ícone no Explorer.
+- Conferido pelo usuário (2026-12-07): o `pkg2ps4.exe` de release abriu o navegador sozinho e o firewall
+  perguntou. O ícone **não aparece na barra de tarefas**, porque a janela de console é do Terminal do Windows,
+  e o usuário **não soube como fechar**. Ver "Ideias para depois".
+
+## Ideias para depois (pedidas pelo usuário, 2026-12-07)
+Cada uma vira mini-spec quando for feita.
+- **Colapsar os conjuntos de pacotes**: recolher/expandir os grupos (jogo + updates + DLCs) na interface.
+- **Passar um item da fila na frente**: mudar a ordem da fila à mão (ex.: "instalar a seguir"), respeitando
+  base → patch → DLC.
+- **Fechar o programa e ícone na barra**: o console não mostra o ícone (é a janela do Terminal) e não fica
+  claro como encerrar. Opções: ícone na bandeja com "Abrir interface" e "Sair" (executável sem console),
+  e/ou um botão "Encerrar" nas Configurações.
+- **Virar uma janela própria do Windows, com Tauri**: a mesma interface web numa janela do programa
+  (WebView2 no Windows), com ícone na barra de tarefas e fechar = sair. Resolve o item acima. Pontos a
+  pesar: no Linux o Tauri usa WebKitGTK, então o binário musl estático deixaria de servir (seria um build
+  `gnu` ou AppImage). O acesso por outros aparelhos e o servidor de arquivos para o PS4 continuam iguais.
+- **Avisar que o console está inalcançável** (2026-12-08): com o PS4 em repouso ou desligado, o item da
+  fila fica esperando a vez sem explicação. Mostrar na interface uma mensagem clara (ex.: "Console
+  inalcançável — está ligado e fora do repouso?"), no item e/ou no indicador do console.
+- **Atualização em tempo real, sem botão "Atualizar"** (2026-12-08): verificar se dá e quanto pesa. Hoje
+  há dois botões: biblioteca (`#lib-scan`, relê as pastas) e console (`#ps4-scan`, relê os instalados; o
+  automático é a cada 10 min, `installed.rs`). O envio para a página já existe (SSE em `/api/events`),
+  então o custo está em **detectar** a mudança: pastas → observar o sistema de arquivos (crate `notify`;
+  atenção a pastas de rede/USB, onde pode não haver evento e precisa de varredura periódica); console →
+  ler de novo após cada instalação e/ou num intervalo menor (medir o custo da leitura no PS4).
 
 ## Para observar (fora da v1)
 - Item que falhou por "tarefa sumiu" responde 404 ao token velho se o console retomar a tarefa (ex.: HD
